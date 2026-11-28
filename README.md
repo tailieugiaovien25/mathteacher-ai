@@ -50,6 +50,11 @@ defaults to local Ollama with `qwen3:0.6b`.
 
 Chi tiết cài đặt, cấu hình Ollama và vận hành: [docs/chief-engineer-agent-v1.md](docs/chief-engineer-agent-v1.md).
 
+Để mở Agent bên trong Teacher Portal đã đăng nhập, chạy
+`scripts/chief_engineer/Run-MathTeacherAI-QwenLocal.ps1`, đăng nhập bằng tài
+khoản ADMIN rồi chọn **AI Agent** trong khu vực ADMIN. Lệnh này yêu cầu cấu hình
+Supabase cục bộ và Ollama `qwen3:0.6b`.
+
 ## Quy tắc an toàn khi phát triển
 
 - Không commit môi trường ảo, thư mục `__pycache__`, file đầu ra hoặc audit không phù hợp.

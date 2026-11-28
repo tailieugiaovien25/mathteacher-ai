@@ -89,6 +89,7 @@ jobs:
         run: |
           $files = @(
             "scripts/chief_engineer/Run-ChiefEngineer.ps1",
+            "scripts/chief_engineer/Run-MathTeacherAI-QwenLocal.ps1",
             "scripts/chief_engineer/Register-ChiefEngineerTask.ps1",
             "scripts/chief_engineer/Unregister-ChiefEngineerTask.ps1"
           )

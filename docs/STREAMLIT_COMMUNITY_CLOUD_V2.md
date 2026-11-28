@@ -51,6 +51,23 @@ Nếu dùng Ollama Cloud, đặt thêm các khóa `MATH_TEACHER_AI_PROVIDER`,
 Không dùng endpoint `127.0.0.1` trên Cloud vì endpoint đó trỏ tới chính máy chủ
 của ứng dụng, không phải Ollama đang chạy trên máy cá nhân.
 
+### Dùng AI Agent trong Teacher Portal cục bộ
+
+Để dùng Agent trong ứng dụng MathTeacher AI đầy đủ (thay vì trang Agent local
+độc lập), cấu hình Supabase đăng nhập trong `.streamlit/secrets.toml`, chạy
+Ollama với model `qwen3:0.6b`, rồi từ thư mục gốc dự án chạy:
+
+```powershell
+.\scripts\chief_engineer\Run-MathTeacherAI-QwenLocal.ps1
+```
+
+Đăng nhập bằng tài khoản ADMIN và mở **ADMIN > AI Agent**. Launcher kiểm tra
+Ollama/model trước khi chạy, chỉ bind portal vào `127.0.0.1`, đặt Qwen 0.6B làm
+runtime cho phiên này và khôi phục biến môi trường sau khi đóng. Launcher không
+bỏ qua đăng nhập Supabase hay phân quyền ADMIN. Giao diện Agent tích hợp hiện
+chỉ đọc Git status, kiểm kê và tài liệu theo allow-list; nó không chạy test,
+chỉnh sửa mã, commit hoặc triển khai.
+
 ### Fallback Qwen 3 0.6B trên máy cá nhân
 
 Fallback chỉ dùng được khi chạy Teacher Portal trên chính máy có Ollama. Cloud

@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_kernel.chief_engineer_agent import ChiefEngineerAgent, redact_sensitive_text
+from ai_kernel.service import AIKernelService
 from ai_platform.config import AIPlatformConfig
 from ai_platform.providers.ollama import OllamaProviderError
 
@@ -31,6 +32,14 @@ def render_admin_chief_engineer_agent(st: Any, *, admin_actor: str) -> None:
     )
 
     config = AIPlatformConfig.from_environment()
+    try:
+        runtime = AIKernelService(config=config).health()
+        st.caption(f"AI Runtime đang dùng: `{runtime.provider} / {runtime.configured_model}`")
+    except Exception as exc:
+        st.warning(
+            "Không đọc được cấu hình AI Runtime. Hãy kiểm tra AI Runtime & Model Center. "
+            f"Lỗi: {type(exc).__name__}"
+        )
     if not config.system_admin_enabled:
         st.warning(
             "AI Agent đang tắt. ADMIN vận hành cần bật `SYSTEM_ADMIN_AI_ENABLED` "
