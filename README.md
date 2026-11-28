@@ -42,6 +42,14 @@ Bridge không gọi API riêng tư hoặc tự động điều khiển giao di�
 
 Chi tiết: [docs/NOTEBOOKLM_BRIDGE.md](docs/NOTEBOOKLM_BRIDGE.md).
 
+## Chief Engineer Agent V2
+
+Chief Engineer Agent provides bounded, read-only repository inspection and an
+ADMIN-approved source patch workflow. Its Windows Task Scheduler deployment
+defaults to local Ollama with `qwen3:0.6b`.
+
+Chi tiết cài đặt, cấu hình Ollama và vận hành: [docs/chief-engineer-agent-v1.md](docs/chief-engineer-agent-v1.md).
+
 ## Quy tắc an toàn khi phát triển
 
 - Không commit môi trường ảo, thư mục `__pycache__`, file đầu ra hoặc audit không phù hợp.

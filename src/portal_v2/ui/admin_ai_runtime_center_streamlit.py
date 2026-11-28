@@ -7,9 +7,10 @@ from ai_platform.config import AIPlatformConfig
 def render_admin_ai_runtime_center(st, *, admin_actor: str) -> None:
     """ADMIN-only control surface for the local AI runtime and model allow-list."""
     config = AIPlatformConfig.from_environment()
+    runtime_store = JSONAIRuntimeConfigStore()
     manager = AIRuntimeManager(
         profiles=default_model_profiles(),
-        store=JSONAIRuntimeConfigStore(),
+        store=runtime_store,
         provider=config.provider,
         base_url=config.ollama_base_url,
         api_key=config.ollama_api_key,
@@ -24,6 +25,7 @@ def render_admin_ai_runtime_center(st, *, admin_actor: str) -> None:
 
     st.title("AI Runtime & Model Center")
     st.caption("Khu vực chỉ ADMIN. Quản lý model local, allow-list và fallback; AI không được tự đổi cấu hình này.")
+    st.caption(f"Persistence schema: V{current.schema_version} | Config path: {runtime_store.path}")
 
     cols = st.columns(5)
     cols[0].metric("Provider", runtime.provider)

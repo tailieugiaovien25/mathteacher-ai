@@ -71,15 +71,18 @@ class AIRouter:
             raise RuntimeError("KhÃ´ng xÃ¡c Ä‘á»‹nh Ä‘Æ°á»£c active AI profile.")
 
         if requested and not requested.issubset(active.capabilities):
-            ranked = sorted(
-                enabled,
-                key=lambda profile: len(requested.intersection(profile.capabilities)),
-                reverse=True,
-            )
-            if not ranked or len(requested.intersection(ranked[0].capabilities)) == 0:
+            compatible = [
+                profile for profile in enabled
+                if requested.issubset(profile.capabilities)
+            ]
+            if not compatible:
                 raise RuntimeError(
-                    f"Active profile {active.profile_id} khÃ´ng Ä‘Ã¡p á»©ng capability yÃªu cáº§u."
+                    f"KhÃ´ng cÃ³ profile AI Ä‘Æ°á»£c ADMIN báº­t nÃ o Ä‘Ã¡p á»©ng Ä‘á»§ capability yÃªu cáº§u; "
+                    f"active profile lÃ  {active.profile_id}."
                 )
+            # Keep the active profile whenever possible. Otherwise, route to
+            # the first ADMIN-enabled profile that satisfies every capability.
+            active = compatible[0]
 
         return RouteDecision(active)
 
@@ -98,7 +101,11 @@ class AIRouter:
             return OllamaProvider(model=profile.model)
         if self.provider is None:
             raise RuntimeError(f"ChÆ°a cÃ³ provider cho profile {profile.profile_id}.")
-        return self.provider
+        current_provider = str(getattr(self.provider, "provider_id", "unknown") or "unknown")
+        raise RuntimeError(
+            f"No provider factory registered for profile '{profile.profile_id}' "
+            f"(provider='{profile.provider}'); refusing to reuse current provider '{current_provider}'."
+        )
 
     def stream(self, request: AIKernelRequest):
         decision = self.choose(request)
