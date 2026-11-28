@@ -1,5 +1,11 @@
 # MathTeacher AI Chief Engineer Agent — V2
 
+The V2 scheduled deployment defaults to the local Ollama provider at
+`http://127.0.0.1:11434` with model `qwen3:0.6b`. The selected profile is made
+authoritative for the Agent process, so an existing ADMIN runtime selection
+cannot silently switch the scheduled run to another model. Ensure Ollama is
+running and `ollama list` includes `qwen3:0.6b` before launching the Agent.
+
 ## Architecture
 
 The Agent reuses the existing AI Kernel:
@@ -120,6 +126,11 @@ After the feature branch has been safely checked out locally and the dependencie
 
     .\scripts\chief_engineer\Register-ChiefEngineerTask.ps1 -RepoRoot "$PWD" -DailyAt "07:00"
 
+To choose another installed model explicitly, pass `-Model` and (if needed)
+`-OllamaBaseUrl`. The default is `qwen3:0.6b` on local Ollama. The generated
+task configuration stores the provider/model/base URL, and the runner restores
+the caller's environment after each run.
+
 This registers a daily task under the current Windows account with the Limited run level. The first run occurs at the next scheduled time; registration does not launch the Agent immediately. The default objective is read-only Git status and repository inventory. The scheduled runner passes --no-tests, so the pytest tool is not even registered for scheduled runs. The scheduled task cannot invoke the V2 patch-application CLI.
 
 Local run logs are written under:
@@ -135,6 +146,10 @@ The runner requires the repository's .venv when available; it falls back to the 
 For a one-time foreground run without registering any scheduled task:
 
     $env:PYTHONPATH = "$PWD\src"
+    $env:MATH_TEACHER_AI_PROVIDER = "ollama"
+    $env:MATH_TEACHER_AI_MODEL = "qwen3:0.6b"
+    $env:OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+    $env:MATH_TEACHER_AI_RUNTIME_CONFIG_AUTHORITATIVE = "1"
     .\.venv\Scripts\python.exe -m ai_kernel.chief_engineer_agent --repo-root "$PWD" --objective "Kiểm tra Git và kiểm kê repository" --no-tests
 
 To remove only the scheduled task without deleting state, backups or logs:

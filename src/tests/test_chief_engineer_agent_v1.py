@@ -261,7 +261,7 @@ def test_explicit_read_file_objective_rejects_path_escape(tmp_path: Path):
         )
 
 
-def test_partial_model_plan_is_completed_to_full_read_only_inspection(tmp_path: Path, monkeypatch):
+def test_read_only_inspection_uses_bounded_plan_without_waiting_for_model(tmp_path: Path, monkeypatch):
     from types import SimpleNamespace
     from ai_kernel import chief_engineer_agent as module
 
@@ -301,7 +301,7 @@ def test_partial_model_plan_is_completed_to_full_read_only_inspection(tmp_path: 
     assert run.status.value == "completed"
     assert run.cycle_count == 2
     assert len(run.agent_run_ids) == 1
-    assert service.calls == 1
+    assert service.calls == 0
     assert executed_commands == [["git", "status", "--short", "--branch"]]
     observed_tools = [
         item["tool_id"]

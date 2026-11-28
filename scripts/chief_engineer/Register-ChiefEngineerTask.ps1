@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$RepoRoot,
@@ -7,6 +7,8 @@ param(
     [string]$DailyAt,
     [string]$TaskName = "MathTeacherAI-ChiefEngineer-Daily",
     [string]$PythonPath = "",
+    [string]$Model = "qwen3:0.6b",
+    [string]$OllamaBaseUrl = "http://127.0.0.1:11434",
     [string]$Objective = "Kiểm tra trạng thái Git và kiểm kê cấu trúc repository; chỉ đọc và báo cáo, không chạy pytest, không sửa mã nguồn."
 )
 
@@ -47,6 +49,9 @@ if (-not (Test-Path -LiteralPath $resolvedPython -PathType Leaf)) {
 $config = [ordered]@{
     repo_root = $root
     python_path = $resolvedPython
+    provider = "ollama"
+    model = $Model
+    ollama_base_url = $OllamaBaseUrl.TrimEnd('/')
     objective = $Objective
     created_at = (Get-Date).ToString("o")
     mode = "read_only_no_tests"
@@ -71,6 +76,7 @@ Write-Host "Đã đăng ký lịch Chief Engineer Agent." -ForegroundColor Green
 Write-Host "Task: $TaskName"
 Write-Host "Lịch: hằng ngày lúc $DailyAt (giờ địa phương của Windows)"
 Write-Host "Repository: $root"
+Write-Host "AI: ollama / $Model ($($OllamaBaseUrl.TrimEnd('/')))"
 Write-Host "Cấu hình: $configPath"
 Write-Host "Chế độ: chỉ quan sát; không chạy pytest và không sửa mã nguồn."
 Write-Host "Lần chạy đầu tiên sẽ theo lịch; script này không khởi chạy Agent ngay bây giờ."

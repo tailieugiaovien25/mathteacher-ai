@@ -548,7 +548,10 @@ class ChiefEngineerAgent:
         response = self.service.run(
             task_id="chief-engineer-draft-" + uuid4().hex[:12],
             prompt=prompt,
-            capabilities=("coding", "reasoning", "general"),
+            # The proposal remains sandboxed, hash-bound, validated, and ADMIN-gated.
+            # Keep model selection with the explicitly configured local profile,
+            # including the low-resource Qwen 0.6B deployment.
+            capabilities=("general",),
             owner=AIOwnership.SYSTEM,
             action=AIActionClass.ADVISORY,
             metadata={"interface": "chief_engineer_patch_drafter", "mutating": "false"},
@@ -875,6 +878,15 @@ class ChiefEngineerAgent:
         required_inspection_calls = self._bootstrap_read_only_inspection(context)
         if required_inspection_calls is not None and not required_inspection_calls:
             return ()
+        if required_inspection_calls is not None:
+            self.observations.append({
+                "planner_fallback": "read_only_repository_inspection",
+                "reason": (
+                    "Dùng kế hoạch kiểm tra READ_ONLY cố định cho trạng thái Git và kiểm kê; "
+                    "các lệnh được giới hạn sẵn trong allow-list."
+                ),
+            })
+            return required_inspection_calls
         if self.service is None:
             from .service import AIKernelService
             self.service = AIKernelService()
@@ -901,7 +913,7 @@ class ChiefEngineerAgent:
             f"Kết quả: {json.dumps(self.observations[-8:], ensure_ascii=False)}"
         )
         response = self.service.run(task_id=f"{context.task_id}.planner.{context.cycle}",
-            prompt=prompt, capabilities=("coding", "reasoning", "general"),
+            prompt=prompt, capabilities=("general",),
             owner=AIOwnership.SYSTEM, action=AIActionClass.ADVISORY,
             metadata={"interface": "chief_engineer_agent", "mutating": "false"},
             skill_id=self.SKILL_ID)
@@ -953,6 +965,12 @@ class ChiefEngineerAgent:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Agent reports contain Vietnamese text; keep Windows console and redirected
+    # task-scheduler logs from failing under legacy code pages.
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description="MathTeacher AI Chief Engineer Agent V2")
     parser.add_argument("--repo-root", required=True)
     command = parser.add_mutually_exclusive_group(required=True)
