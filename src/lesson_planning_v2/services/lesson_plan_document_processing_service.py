@@ -292,7 +292,10 @@ class LessonPlanDocumentProcessingService:
                     document_intelligence_error = type(error).__name__
 
             review_warnings: tuple[str, ...] = ()
-            if resolved_options.preserve_original_maximum:
+            if (
+                resolved_options.preserve_original_maximum
+                or str(ai_revised_text or "").strip()
+            ):
                 if original_content:
                     original_source = workspace / (
                         "original-" + safe_name

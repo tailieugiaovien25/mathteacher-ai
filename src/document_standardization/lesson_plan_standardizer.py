@@ -478,18 +478,15 @@ class LessonPlanWordStandardizer:
                 normalize_font=options.normalize_font,
                 normalize_spacing=options.normalize_spacing,
             )
-        # Canonical output must not retain review highlights or cell shading,
-        # even when the UI font/table switches are disabled.
-        self._normalize_global_text_color(
-            document,
-            changes,
-        )
         if options.normalize_tables:
             emit("TABLE", "running", "Äang Ä‘á»‹nh dáº¡ng báº£ng, biá»ƒu vÃ  hÃ ng báº£ng.")
             emit("ROW", "running", "Äang thiáº¿t láº­p quy táº¯c khÃ´ng tÃ¡ch hÃ ng.")
             self._normalize_tables(document, changes)
         if options.normalize_header_footer:
             self._normalize_headers_and_footers(document, changes)
+        # Enforce the canonical text and table backgrounds after all document
+        # parts, including generated page numbers, have been normalized.
+        self._normalize_global_text_color(document, changes)
 
         output.parent.mkdir(parents=True, exist_ok=True)
         document.save(output)
@@ -517,9 +514,9 @@ class LessonPlanWordStandardizer:
         }
         progress_groups = {
             "PAGE": ("PAGE_SIZE", "PAGE_MARGINS", "PAGE_BORDER"),
-            "FONT": ("BODY_FONT", "FONT_COLOR"),
+            "FONT": ("BODY_FONT", "FONT_SIZE", "FONT_COLOR", "TEXT_BACKGROUND"),
             "SPACING": ("CHARACTER_SPACING", "LINE_SPACING"),
-            "TABLE": ("TABLE_REPEAT_HEADER",),
+            "TABLE": ("TABLE_REPEAT_HEADER", "TABLE_CELL_BACKGROUND"),
             "ROW": ("TABLE_ROW_SPLIT",),
             "FORMULA_VALUE": ("FORMULA_VALUE_INTEGRITY",),
             "INTEGRITY": ("CONTENT_INTEGRITY", "MEDIA_INTEGRITY"),
@@ -769,10 +766,38 @@ class LessonPlanWordStandardizer:
 
     def _all_paragraphs(self, document):
         yield from document.paragraphs
-        for table in document.tables:
+        seen_cells = set()
+
+        def table_paragraphs(table):
             for row in table.rows:
                 for cell in row.cells:
+                    marker = id(cell._tc)
+                    if marker in seen_cells:
+                        continue
+                    seen_cells.add(marker)
                     yield from cell.paragraphs
+                    for nested_table in cell.tables:
+                        yield from table_paragraphs(nested_table)
+
+        for table in document.tables:
+            yield from table_paragraphs(table)
+        seen_containers = set()
+        for section in document.sections:
+            for container in (
+                section.header,
+                section.first_page_header,
+                section.even_page_header,
+                section.footer,
+                section.first_page_footer,
+                section.even_page_footer,
+            ):
+                marker = id(container._element)
+                if marker in seen_containers:
+                    continue
+                seen_containers.add(marker)
+                yield from container.paragraphs
+                for table in container.tables:
+                    yield from table_paragraphs(table)
 
     def _normalize_paragraphs(
         self,
@@ -1032,13 +1057,58 @@ class LessonPlanWordStandardizer:
         changes,
     ):
         seen_cells = set()
+        body = self.profile.get("body", {})
+        table_profile = self.profile.get("table", {})
+        text_background = str(
+            body.get("background_color_rgb", "FFFFFF")
+        ).strip().upper()
+        cell_background = str(
+            table_profile.get("cell_background_color_rgb", "FFFFFF")
+        ).strip().upper()
+
+        def set_white_shading(parent, tag, color):
+            shading = parent.find(qn(tag))
+            if shading is None:
+                shading = OxmlElement(tag)
+                order = {
+                    qn("w:rPr"): (
+                        "rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow "
+                        "emboss imprint noProof snapToGrid vanish webHidden color spacing w kern "
+                        "position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em "
+                        "lang eastAsianLayout specVanish oMath rPrChange"
+                    ).split(),
+                    qn("w:pPr"): (
+                        "pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr "
+                        "suppressLineNumbers pBdr shd tabs suppressAutoHyphens kinsoku wordWrap "
+                        "overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd "
+                        "snapToGrid spacing ind contextualSpacing mirrorIndents suppressOverlap jc "
+                        "textDirection textAlignment outlineLvl divId cnfStyle rPr sectPr pPrChange"
+                    ).split(),
+                    qn("w:tcPr"): (
+                        "cnfStyle tcW gridSpan hMerge vMerge tcBorders shd noWrap tcMar "
+                        "textDirection tcFitText vAlign hideMark headers cellIns cellDel cellMerge tcPrChange"
+                    ).split(),
+                }.get(parent.tag, ())
+                rank = {qn("w:" + name): index for index, name in enumerate(order)}
+                target_rank = rank.get(qn(tag), len(order))
+                position = next(
+                    (
+                        index
+                        for index, child in enumerate(parent)
+                        if rank.get(child.tag, len(order)) > target_rank
+                    ),
+                    len(parent),
+                )
+                parent.insert(position, shading)
+            shading.set(qn("w:val"), "clear")
+            shading.set(qn("w:color"), "auto")
+            shading.set(qn("w:fill"), color)
+            return shading
 
         def normalize_paragraph(paragraph):
             p_pr = paragraph._p.get_or_add_pPr()
-            paragraph_shading = p_pr.find(qn("w:shd"))
-            if paragraph_shading is not None:
-                p_pr.remove(paragraph_shading)
-                changes["paragraph_shading_removed"] += 1
+            set_white_shading(p_pr, "w:shd", text_background)
+            changes["paragraph_backgrounds_set_white"] += 1
 
             for run in paragraph.runs:
                 properties = (
@@ -1095,16 +1165,8 @@ class LessonPlanWordStandardizer:
                         "text_highlights_removed"
                     ] += 1
 
-                run_shading = properties.find(
-                    qn("w:shd")
-                )
-                if run_shading is not None:
-                    properties.remove(
-                        run_shading
-                    )
-                    changes[
-                        "run_shading_removed"
-                    ] += 1
+                set_white_shading(properties, "w:shd", text_background)
+                changes["text_backgrounds_set_white"] += 1
 
         def normalize_table(table):
             for row in table.rows:
@@ -1115,10 +1177,8 @@ class LessonPlanWordStandardizer:
                     seen_cells.add(marker)
 
                     tc_pr = cell._tc.get_or_add_tcPr()
-                    cell_shading = tc_pr.find(qn("w:shd"))
-                    if cell_shading is not None:
-                        tc_pr.remove(cell_shading)
-                        changes["cell_shading_removed"] += 1
+                    set_white_shading(tc_pr, "w:shd", cell_background)
+                    changes["table_cell_backgrounds_set_white"] += 1
 
                     for paragraph in cell.paragraphs:
                         normalize_paragraph(
@@ -1601,27 +1661,106 @@ class LessonPlanWordStandardizer:
         add("PAGE_MARGINS", all(all(abs(a-b) < .03 for a,b in zip(row, expected_margins)) for row in actual_margins), expected_margins, actual_margins)
 
         expected_font = str(body.get("font") or "")
-        expected_color = str(body.get("color_rgb") or "").upper()
+        expected_color = str(body.get("color_rgb") or "000000").upper()
+        expected_text_background = str(
+            body.get("background_color_rgb", "FFFFFF")
+        ).upper()
+        expected_cell_background = str(
+            table_profile.get("cell_background_color_rgb", "FFFFFF")
+        ).upper()
         expected_spacing = str(round(float(body.get("character_spacing_pt", 0.0)) * 20))
+        expected_body_size = float(body.get("size_pt", 14))
+        expected_table_size = float(
+            table_profile.get("size_pt", expected_body_size)
+        )
         bad_fonts, bad_colors, bad_spacing = [], [], []
+        bad_sizes, bad_text_backgrounds, bad_cell_backgrounds = [], [], []
         for paragraph in self._all_paragraphs(document):
+            in_table = paragraph._p.getparent().tag == qn("w:tc")
+            expected_size = expected_table_size if in_table else expected_body_size
             for run in paragraph.runs:
                 if not run.text:
                     continue
                 if expected_font and run.font.name != expected_font:
                     bad_fonts.append(run.font.name or "INHERITED")
+                actual_size = run.font.size.pt if run.font.size is not None else None
+                if actual_size is None or abs(float(actual_size) - expected_size) > 0.01:
+                    bad_sizes.append({"expected": expected_size, "actual": actual_size})
                 if expected_color:
                     color = run._element.get_or_add_rPr().find(qn("w:color"))
                     value = color.get(qn("w:val")) if color is not None else None
                     theme = color.get(qn("w:themeColor")) if color is not None else None
                     if str(value or "").upper() != expected_color or theme:
                         bad_colors.append({"value": value, "theme": theme})
+                run_shading = run._element.get_or_add_rPr().find(
+                    qn("w:shd")
+                )
+                run_fill = (
+                    run_shading.get(qn("w:fill"))
+                    if run_shading is not None
+                    else None
+                )
+                if str(run_fill or "").upper() != expected_text_background:
+                    bad_text_backgrounds.append(run_fill or "INHERITED")
                 spacing = run._element.get_or_add_rPr().find(qn("w:spacing"))
                 value = spacing.get(qn("w:val")) if spacing is not None else None
                 if value != expected_spacing:
                     bad_spacing.append(value)
+        seen_cells = set()
+
+        def check_table_cells(table):
+            for row in table.rows:
+                for cell in row.cells:
+                    marker = id(cell._tc)
+                    if marker in seen_cells:
+                        continue
+                    seen_cells.add(marker)
+                    shading = cell._tc.get_or_add_tcPr().find(
+                        qn("w:shd")
+                    )
+                    fill = (
+                        shading.get(qn("w:fill"))
+                        if shading is not None
+                        else None
+                    )
+                    if str(fill or "").upper() != expected_cell_background:
+                        bad_cell_backgrounds.append(fill or "INHERITED")
+                    for nested_table in cell.tables:
+                        check_table_cells(nested_table)
+
+        for table in document.tables:
+            check_table_cells(table)
+        for section in document.sections:
+            for container in (
+                section.header,
+                section.first_page_header,
+                section.even_page_header,
+                section.footer,
+                section.first_page_footer,
+                section.even_page_footer,
+            ):
+                for table in container.tables:
+                    check_table_cells(table)
         add("BODY_FONT", not bad_fonts, expected_font, bad_fonts[:20])
+        add(
+            "FONT_SIZE",
+            not bad_sizes,
+            {"body_pt": expected_body_size, "table_pt": expected_table_size},
+            bad_sizes[:20],
+        )
         add("FONT_COLOR", not bad_colors, expected_color or "not enforced", bad_colors[:20])
+        add(
+            "TEXT_BACKGROUND",
+            not bad_text_backgrounds,
+            expected_text_background,
+            bad_text_backgrounds[:20],
+        )
+        add(
+            "TABLE_CELL_BACKGROUND",
+            not bad_cell_backgrounds,
+            expected_cell_background,
+            bad_cell_backgrounds[:20],
+        )
         add("CHARACTER_SPACING", not bad_spacing, expected_spacing, bad_spacing[:20])
 
         expected_line = float(body.get("line_spacing", 1.0))

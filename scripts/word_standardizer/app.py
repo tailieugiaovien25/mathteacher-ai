@@ -73,6 +73,7 @@ def main(*, embedded: bool = False) -> None:
         st.markdown(
             """
             - Times New Roman, cỡ 14 trong và ngoài bảng.
+            - Chữ đen trên nền trắng; nền mọi ô bảng màu trắng.
             - Giữ cấu trúc công thức toán và chuẩn hóa phông công thức.
             - Điều chỉnh bảng theo khổ trang, cho phép hàng dài tiếp tục qua trang.
             - Xóa đầu/chân trang cũ và đánh số trang tự động ở giữa chân trang.

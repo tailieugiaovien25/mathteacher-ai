@@ -64,9 +64,9 @@ def _compliance_monitor_state(compliance):
     groups = {
         "CONFIG": ("ACTIVE_CONFIGURATION_SNAPSHOT",),
         "PAGE": ("PAGE_SIZE", "PAGE_MARGINS"),
-        "FONT": ("BODY_FONT", "FONT_COLOR"),
+        "FONT": ("BODY_FONT", "FONT_SIZE", "FONT_COLOR", "TEXT_BACKGROUND"),
         "SPACING": ("CHARACTER_SPACING", "LINE_SPACING"),
-        "TABLE": ("PAGE_BORDER", "TABLE_REPEAT_HEADER"),
+        "TABLE": ("PAGE_BORDER", "TABLE_REPEAT_HEADER", "TABLE_CELL_BACKGROUND"),
         "ROW": ("TABLE_ROW_SPLIT",),
         "FORMULA_FONT": ("OLE_FORMULA_FONT",),
         "FORMULA_VALUE": ("FORMULA_VALUE_INTEGRITY",),

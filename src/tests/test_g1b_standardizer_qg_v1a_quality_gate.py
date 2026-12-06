@@ -45,7 +45,7 @@ def test_all_canonical_matches_pass():
         canonical_context=_canonical(),
         validated_analysis=_validated(),
         context_result=SimpleNamespace(unresolved_fields=()),
-        standardization_report={"warnings": []},
+        standardization_report={"warnings": [], "compliance": {"status": "PASS", "checks": []}},
     )
     assert result.status is QualityGateStatus.PASS
     assert result.fail_count == 0
@@ -79,11 +79,53 @@ def test_warning_requires_review_without_failing():
         canonical_context=_canonical(),
         validated_analysis=_validated(),
         context_result=SimpleNamespace(unresolved_fields=()),
-        standardization_report={"warnings": ["integrity warning"]},
+        standardization_report={
+            "warnings": ["integrity warning"],
+            "compliance": {"status": "PASS", "checks": []},
+        },
     )
     assert result.status is QualityGateStatus.REVIEW
     assert result.fail_count == 0
     assert result.review_count == 1
+
+
+def test_format_compliance_review_requires_teacher_review():
+    result = LessonPlanStandardizationQualityGate().evaluate(
+        canonical_context=_canonical(),
+        validated_analysis=_validated(),
+        context_result=SimpleNamespace(unresolved_fields=()),
+        standardization_report={
+            "warnings": [],
+            "compliance": {"status": "REVIEW_REQUIRED", "checks": []},
+        },
+    )
+    assert result.status is QualityGateStatus.REVIEW
+    assert any(item.code == "FORMAT_COMPLIANCE_REVIEW_REQUIRED" for item in result.criteria)
+
+
+def test_blocked_format_compliance_fails_gate():
+    result = LessonPlanStandardizationQualityGate().evaluate(
+        canonical_context=_canonical(),
+        validated_analysis=_validated(),
+        context_result=SimpleNamespace(unresolved_fields=()),
+        standardization_report={
+            "warnings": [],
+            "compliance": {"status": "BLOCKED", "checks": []},
+        },
+    )
+    assert result.status is QualityGateStatus.FAIL
+    assert any(item.code == "FORMAT_COMPLIANCE_BLOCKED" for item in result.criteria)
+
+
+def test_missing_format_compliance_evidence_requires_review():
+    result = LessonPlanStandardizationQualityGate().evaluate(
+        canonical_context=_canonical(),
+        validated_analysis=_validated(),
+        context_result=SimpleNamespace(unresolved_fields=()),
+        standardization_report={"warnings": []},
+    )
+    assert result.status is QualityGateStatus.REVIEW
+    assert any(item.code == "FORMAT_COMPLIANCE_UNVERIFIED" for item in result.criteria)
 
 
 def test_missing_canonical_value_is_review_not_fake_pass():

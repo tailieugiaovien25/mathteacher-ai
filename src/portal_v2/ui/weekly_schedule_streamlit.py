@@ -5403,6 +5403,135 @@ text_input(
             f"{error}"
         )
 
+    # G1B_STANDARDIZER_AI_ASSISTANT_V1
+    # Reuse the same configured AI handler as the lesson authoring workspace.
+    # AI output remains a teacher-reviewed suggestion and is overlaid onto a
+    # copy of the original DOCX by the processing service.
+    _standardization_ai_state_key = "standardization_ai_revision_v1"
+    _standardization_ai_policy = st.session_state.get(
+        "standardizer_tool_admin_runtime_configuration"
+    )
+    _standardization_ai_common = (
+        _standardization_ai_policy.get("tool_common", {})
+        if isinstance(_standardization_ai_policy, dict) else {}
+    )
+    _standardization_ai_subject = (
+        _standardization_ai_policy.get("subject_controls", {})
+        if isinstance(_standardization_ai_policy, dict) else {}
+    )
+    _standardization_ai_common_actions = _standardization_ai_common.get("allowed_actions")
+    _standardization_ai_subject_actions = _standardization_ai_subject.get(
+        "allowed_actions", _standardization_ai_common_actions
+    )
+    _standardization_ai_allowed = (
+        not isinstance(_standardization_ai_policy, dict)
+        or (
+            bool(_standardization_ai_common.get("enabled", True))
+            and bool(_standardization_ai_common.get("ai_enabled", True))
+            and bool(_standardization_ai_subject.get("enabled", True))
+            and "Chuẩn hóa định dạng" in (_standardization_ai_common_actions or ())
+            and "Chuẩn hóa định dạng" in (_standardization_ai_subject_actions or ())
+            and "Đề xuất bằng AI" in (_standardization_ai_common_actions or ())
+            and "Đề xuất bằng AI" in (_standardization_ai_subject_actions or ())
+        )
+    )
+    _standardization_ai_handler = None
+    _standardization_ai_status = ""
+    if _standardization_ai_allowed:
+        try:
+            from portal_v2.ui.lesson_authoring_ai_streamlit import _resolve_ai_handler
+            _standardization_ai_handler, _standardization_ai_status = _resolve_ai_handler()
+        except Exception as _ai_setup_error:
+            _standardization_ai_status = "AI chưa sẵn sàng: " + str(_ai_setup_error)
+
+    import hashlib as _standardization_hashlib
+    _standardization_source_hash = _standardization_hashlib.sha256(
+        bytes(uploaded_content)
+    ).hexdigest()
+    _standardization_ai_revision = st.session_state.get(
+        _standardization_ai_state_key
+    )
+    if (
+        not isinstance(_standardization_ai_revision, dict)
+        or _standardization_ai_revision.get("workflow_key") != workflow_identity.state_key
+        or _standardization_ai_revision.get("source_sha256") != _standardization_source_hash
+    ):
+        _standardization_ai_revision = None
+        st.session_state.pop(_standardization_ai_state_key, None)
+
+    with st.expander("AI hỗ trợ kiểm tra và đề xuất chỉnh sửa", expanded=False):
+        if not _standardization_ai_allowed:
+            st.warning("Chức năng AI đang bị giới hạn theo cấu hình ADMIN hoặc cấu hình môn học.")
+        elif _standardization_ai_handler is None:
+            st.warning(str(_standardization_ai_status or "Chưa cấu hình dịch vụ AI."))
+        else:
+            st.caption("AI tạo bản đề xuất; giáo viên xem và chọn áp dụng. File gốc được giữ nguyên.")
+            st.caption("Trạng thái: " + str(_standardization_ai_status or "Đã kết nối"))
+            _standardization_ai_request = st.text_area(
+                "Yêu cầu chỉnh sửa",
+                key="standardization_ai_request_" + workflow_identity.widget_key_prefix,
+                value="Kiểm tra giáo án và đề xuất chỉnh sửa để nội dung rõ ràng, đầy đủ hơn. Giữ nguyên dữ liệu lớp, tiết PPCT, tên bài và ngày dạy.",
+                height=110,
+            )
+            if st.button(
+                "Đề xuất bằng AI",
+                key="standardization_ai_review_" + workflow_identity.widget_key_prefix,
+                disabled=not bool(str(_standardization_ai_request or "").strip()),
+            ):
+                try:
+                    from portal_v2.ui.standardized_lesson_plan_authoring_v2_streamlit import _docx_text_for_ai
+                    _ai_context = {
+                        "subject_name": str(getattr(selected_row, "subject", "") or ""),
+                        "class_name": str(metadata_override.get("class_name") or ""),
+                        "lesson_title": str(metadata_override.get("lesson_title") or ""),
+                        "curriculum_period": str(metadata_override.get("curriculum_period") or ""),
+                        "timetable_period": str(getattr(selected_row, "period", "") or ""),
+                        "teaching_date": metadata_override.get("teaching_date").strftime("%d/%m/%Y") if metadata_override.get("teaching_date") else "",
+                    }
+                    with st.spinner("AI đang đọc và đề xuất chỉnh sửa..."):
+                        _ai_proposal = _standardization_ai_handler(
+                            request=str(_standardization_ai_request),
+                            document=_docx_text_for_ai(bytes(uploaded_content)),
+                            context=_ai_context,
+                        )
+                    _ai_proposal = str(_ai_proposal or "").strip()
+                    if not _ai_proposal:
+                        raise RuntimeError("AI không trả về nội dung đề xuất.")
+                    st.session_state[_standardization_ai_state_key] = {
+                        "workflow_key": workflow_identity.state_key,
+                        "source_sha256": _standardization_source_hash,
+                        "revised_text": _ai_proposal,
+                        "applied": False,
+                    }
+                    st.rerun()
+                except Exception as _ai_error:
+                    st.error("Không thể tạo đề xuất AI: " + str(_ai_error))
+
+            _standardization_ai_revision = st.session_state.get(_standardization_ai_state_key)
+            if (
+                isinstance(_standardization_ai_revision, dict)
+                and _standardization_ai_revision.get("workflow_key") == workflow_identity.state_key
+                and _standardization_ai_revision.get("source_sha256") == _standardization_source_hash
+            ):
+                _standardization_ai_edited = st.text_area(
+                    "Bản đề xuất (có thể chỉnh sửa trước khi áp dụng)",
+                    value=str(_standardization_ai_revision.get("revised_text") or ""),
+                    key="standardization_ai_proposal_" + workflow_identity.widget_key_prefix,
+                    height=260,
+                )
+                _apply_ai_col, _reset_ai_col = st.columns(2)
+                if _apply_ai_col.button("Dùng đề xuất này", key="standardization_ai_apply_" + workflow_identity.widget_key_prefix):
+                    _standardization_ai_revision = dict(_standardization_ai_revision)
+                    _standardization_ai_revision.update({"revised_text": _standardization_ai_edited, "applied": True})
+                    st.session_state[_standardization_ai_state_key] = _standardization_ai_revision
+                    st.rerun()
+                if _reset_ai_col.button("Bỏ đề xuất", key="standardization_ai_reset_" + workflow_identity.widget_key_prefix):
+                    st.session_state.pop(_standardization_ai_state_key, None)
+                    st.rerun()
+                if _standardization_ai_revision.get("applied"):
+                    ai_revised_text = str(_standardization_ai_revision.get("revised_text") or "")
+                    st.success("Đề xuất sẽ được áp dụng an toàn vào bản làm việc khi bạn xác nhận chuẩn hóa.")
+
     st.markdown(
         '<div id="standardize-lesson-plan"></div>',
         unsafe_allow_html=True,
@@ -5496,6 +5625,7 @@ text_input(
                 "th\u00f4ng tin v\u00e0 "
                 "chu\u1ea9n h\u00f3a gi\u00e1o \u00e1n..."
             ):
+                st.session_state.pop("_g1b_v2_pipeline_evidence", None)
                 # G1B_P6B_R3R8_SELECTED_LESSON_DATE_PAIRS_DIAGNOSTIC
                 print(
                     "[G1B-P6B-R3R8] selected_lesson teaching_dates_by_class=",
@@ -5542,7 +5672,11 @@ text_input(
                         canonical_context=metadata_override,
                         validated_analysis=preview_view,
                         context_result=result,
-                        standardization_report=None,
+                        standardization_report=(
+                            st.session_state.get("_g1b_v2_pipeline_evidence", {}).get("standardization_report")
+                            if isinstance(st.session_state.get("_g1b_v2_pipeline_evidence"), dict)
+                            else None
+                        ),
                     )
                 )
 
@@ -5702,6 +5836,50 @@ text_input(
             "gi\u00e1o \u00e1n."
         )
 
+    _standardization_gate_result = st.session_state.get(
+        "standardization_quality_gate_result_v1"
+    )
+    _standardization_gate_status_raw = getattr(
+        _standardization_gate_result, "status", None
+    )
+    _standardization_gate_status = str(
+        getattr(_standardization_gate_status_raw, "value", _standardization_gate_status_raw)
+        or "fail"
+    ).lower()
+    _standardization_release_allowed = _standardization_gate_status == "pass"
+    if _standardization_gate_status == "pass":
+        st.success("Kiểm tra nội dung và định dạng: ĐẠT.")
+    elif _standardization_gate_status == "review":
+        st.warning("Kết quả kiểm tra cần giáo viên xem lại trước khi lưu, tải xuống hoặc gộp.")
+        _standardization_gate_criteria = tuple(
+            getattr(_standardization_gate_result, "criteria", ()) or ()
+        )
+        for _criterion in _standardization_gate_criteria:
+            _criterion_status = getattr(_criterion, "status", None)
+            _criterion_status = getattr(_criterion_status, "value", _criterion_status)
+            if str(_criterion_status or "").lower() == "review":
+                st.caption("• " + str(getattr(_criterion, "message", "Cần xem lại")))
+        _standardization_review_key = (
+            "standardization_teacher_reviewed_"
+            + _standardization_hashlib.sha256(
+                (workflow_identity.state_key + _standardization_hashlib.sha256(bytes(output_bytes)).hexdigest()).encode("utf-8")
+            ).hexdigest()[:16]
+        )
+        _standardization_release_allowed = st.checkbox(
+            "Tôi đã xem bản xem trước và xác nhận có thể phát hành giáo án này.",
+            key=_standardization_review_key,
+        )
+    else:
+        st.error("Kiểm tra chất lượng không đạt. Hãy xử lý các lỗi trước khi lưu, tải xuống hoặc gộp.")
+        _standardization_gate_criteria = tuple(
+            getattr(_standardization_gate_result, "criteria", ()) or ()
+        )
+        for _criterion in _standardization_gate_criteria:
+            _criterion_status = getattr(_criterion, "status", None)
+            _criterion_status = getattr(_criterion_status, "value", _criterion_status)
+            if str(_criterion_status or "").lower() == "fail":
+                st.caption("• " + str(getattr(_criterion, "message", "Lỗi kiểm tra")))
+
 
     st.markdown("---")
 
@@ -5755,7 +5933,10 @@ text_input(
             + str(selected_index)
         ),
         width="stretch",
-        disabled=_output_actions is not None and "Lưu hệ thống" not in _output_actions,
+        disabled=(
+            not _standardization_release_allowed
+            or (_output_actions is not None and "Lưu hệ thống" not in _output_actions)
+        ),
     )
 
     def _save_standardized_artifact_to_library(
@@ -5916,11 +6097,16 @@ text_input(
 
 
     if save_standardized_clicked:
-        if _output_actions is None or "Lưu hệ thống" in _output_actions:
+        if (
+            _standardization_release_allowed
+            and (_output_actions is None or "Lưu hệ thống" in _output_actions)
+        ):
             _save_standardized_artifact_to_library(
                 artifact_file_name=output_name,
                 artifact_content=output_bytes,
             )
+        elif not _standardization_release_allowed:
+            st.error("Không thể lưu khi kết quả kiểm tra chưa được phát hành.")
 
     st.markdown(
         '<div id="download-standardized-lesson-plan"></div>',
@@ -5944,22 +6130,25 @@ text_input(
             + str(selected_index)
         ),
         **(
-            {"disabled": "Tải xuống" not in _output_actions}
-            if _output_actions is not None else {}
+            {"disabled": (not _standardization_release_allowed or "Tải xuống" not in _output_actions)}
+            if _output_actions is not None else {"disabled": not _standardization_release_allowed}
         ),
     )
 
-    from portal_v2.ui.standardized_lesson_plan_management_streamlit import (
-        render_standardized_lesson_plan_management,
-    )
+    if _standardization_release_allowed:
+        from portal_v2.ui.standardized_lesson_plan_management_streamlit import (
+            render_standardized_lesson_plan_management,
+        )
 
-    render_standardized_lesson_plan_management(
-        current_file_name=output_name,
-        current_content=output_bytes,
-        preview_html_builder=build_document_html,
-        save_handler=_save_standardized_artifact_to_library,
-        allowed_actions=_output_actions,
-    )
+        render_standardized_lesson_plan_management(
+            current_file_name=output_name,
+            current_content=output_bytes,
+            preview_html_builder=build_document_html,
+            save_handler=_save_standardized_artifact_to_library,
+            allowed_actions=_output_actions,
+        )
+    else:
+        st.info("Thao tác quản lý, lưu, tải xuống và gộp đang khóa theo trạng thái kiểm định.")
 
 
 def _render_weekly_schedule_technical_workspace(

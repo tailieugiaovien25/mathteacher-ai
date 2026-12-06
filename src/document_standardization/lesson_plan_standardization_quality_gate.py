@@ -198,6 +198,57 @@ class LessonPlanStandardizationQualityGate:
                 )
 
         warnings = _report_warnings(standardization_report)
+        compliance = (
+            standardization_report.get("compliance", {})
+            if isinstance(standardization_report, Mapping)
+            else {}
+        )
+        if isinstance(compliance, Mapping) and compliance:
+            compliance_status = str(compliance.get("status") or "").strip().upper()
+            if not compliance_status:
+                criteria.append(
+                    QualityGateCriterion(
+                        field=None,
+                        code="FORMAT_COMPLIANCE_UNVERIFIED",
+                        status=QualityGateStatus.REVIEW,
+                        message="Formatting compliance status is unavailable.",
+                    )
+                )
+            elif compliance_status != "PASS":
+                status = (
+                    QualityGateStatus.REVIEW
+                    if compliance_status in {"REVIEW", "REVIEW_REQUIRED", "WARNING"}
+                    else QualityGateStatus.FAIL
+                )
+                criteria.append(
+                    QualityGateCriterion(
+                        field=None,
+                        code="FORMAT_COMPLIANCE_" + compliance_status,
+                        status=status,
+                        message=(
+                            "Document formatting compliance requires review."
+                            if status is QualityGateStatus.REVIEW
+                            else "Document formatting compliance did not pass."
+                        ),
+                        evidence=tuple(
+                            str(item.get("code") or item.get("message") or "")
+                            for item in tuple(compliance.get("checks") or ())
+                            if isinstance(item, Mapping)
+                            and str(item.get("status") or "").upper()
+                            not in {"PASS", "OK"}
+                        ),
+                    )
+                )
+        else:
+            criteria.append(
+                QualityGateCriterion(
+                    field=None,
+                    code="FORMAT_COMPLIANCE_UNVERIFIED",
+                    status=QualityGateStatus.REVIEW,
+                    message="Formatting compliance evidence is unavailable.",
+                )
+            )
+
         if warnings:
             criteria.append(
                 QualityGateCriterion(
