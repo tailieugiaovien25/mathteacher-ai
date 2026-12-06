@@ -30,9 +30,15 @@ def render_admin_ai_runtime_center(st, *, admin_actor: str) -> None:
     cols = st.columns(5)
     cols[0].metric("Provider", runtime.provider)
     cols[1].metric("Endpoint", runtime.base_url)
-    cols[2].metric("Runtime", "SẴN SÀNG" if runtime.reachable else "CHƯA KẾT NỐI")
+    cols[2].metric("Kết nối endpoint", "CÓ PHẢN HỒI" if runtime.reachable else "KHÔNG PHẢN HỒI")
     cols[3].metric("Model active", runtime.active_model)
     cols[4].metric("Có trong endpoint", "Có" if runtime.active_model_installed else "Không")
+
+    st.caption(
+        "Trạng thái này chỉ xác nhận endpoint phản hồi và có thể liệt kê model; "
+        "không xác nhận quyền inference hoặc số dư quota/credit. Lời gọi model "
+        "vẫn có thể thất bại dù endpoint và model đang hiện diện."
+    )
 
     st.info("V1 của Runtime Center không pull, xóa hoặc cập nhật model tự động. Các thao tác đó vẫn nằm ngoài quyền của AI.")
 

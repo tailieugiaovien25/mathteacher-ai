@@ -71,6 +71,13 @@ def test_runtime_center_is_registered_for_admin_only():
     assert "render_admin_ai_runtime_center" in shell_text
 
 
+def test_runtime_center_distinguishes_endpoint_response_from_inference_readiness():
+    ui = ROOT / "portal_v2" / "ui" / "admin_ai_runtime_center_streamlit.py"
+    text = ui.read_text(encoding="utf-8")
+    assert 'metric("Kết nối endpoint", "CÓ PHẢN HỒI"' in text
+    assert "không xác nhận quyền inference hoặc số dư quota/credit" in text
+
+
 def test_provider_and_model_environment_defaults_do_not_lock_saved_config(monkeypatch):
     monkeypatch.setenv("MATH_TEACHER_AI_PROVIDER", "ollama")
     monkeypatch.setenv("MATH_TEACHER_AI_MODEL", "qwen3:8b")
