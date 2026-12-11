@@ -6,8 +6,8 @@ from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_heade
 
 
 ASSESSMENT_PRIMARY_DESTINATIONS = (
-    ("Ngân hàng câu hỏi", "AI xây dựng ngân hàng câu hỏi", "Tra cứu, lọc trạng thái và quản lý câu hỏi đã lưu."),
-    ("Giáo viên tạo câu hỏi", "AI xây dựng ngân hàng câu hỏi", "Soạn câu thủ công hoặc bắt đầu từ AI, rồi lưu và gửi duyệt trong cùng ngân hàng."),
+    ("Ngân hàng câu hỏi", "AI xây dựng ngân hàng câu hỏi", "Tra cứu, lọc và quản lý câu hỏi đã lưu."),
+    ("Giáo viên tạo câu hỏi", "AI xây dựng ngân hàng câu hỏi", "Soạn câu thủ công hoặc bắt đầu từ AI, rồi lưu trực tiếp trong cùng ngân hàng."),
     ("Phạm vi & thiết đặt", "Thiết đặt đề kiểm tra", "Chọn lớp, SGK, PPCT, YCCĐ và cấu trúc bài kiểm tra."),
     ("Ma trận & bản đặc tả", "Ma trận & bản đặc tả", "Xem và hoàn thiện cấu trúc đề trước khi ráp câu."),
     ("Tạo đề theo ma trận", "Tạo đề kiểm tra", "Ráp bản nháp từ ma trận đã duyệt và câu hỏi phù hợp."),
@@ -16,8 +16,8 @@ ASSESSMENT_PRIMARY_DESTINATIONS = (
 )
 
 ASSESSMENT_EXPERIMENTAL_DESTINATIONS = (
-    ("Xưởng câu hỏi", "Xưởng câu hỏi", "Ngân hàng dùng chung để tạo, chỉnh sửa và gửi câu hỏi đi duyệt."),
-    ("Lớp học ôn tập", "Lớp học ôn tập", "Dùng câu hỏi đã duyệt để chuẩn bị buổi ôn tập và trình chiếu trên lớp."),
+    ("Xưởng câu hỏi", "Xưởng câu hỏi", "Ngân hàng dùng chung để tạo, chỉnh sửa và lưu câu hỏi."),
+    ("Lớp học ôn tập", "Lớp học ôn tập", "Dùng câu hỏi trong ngân hàng để chuẩn bị buổi ôn tập và trình chiếu trên lớp."),
     ("Xem trước cấu hình 6–9", "Tạo đề kiểm tra Toán 6–9", "Thử nghiệm: đọc dữ liệu và xem trước, chưa lưu CSDL."),
     ("Demo Toán 6", "Tạo đề kiểm tra Toán 6", "Demo: không dùng để phát hành đề chính thức."),
 )
@@ -73,10 +73,10 @@ def render_assessment_workspace_hub(st, *, navigate) -> None:
                         open_assessment_destination(st, label=label, target=target,
                                                     navigate=navigate)
 
-    st.subheader("Sử dụng câu hỏi đã duyệt")
+    st.subheader("Sử dụng câu hỏi trong ngân hàng")
     with st.container(border=True):
         st.markdown("#### Lớp học ôn tập")
-        st.caption("Chọn câu hỏi đã duyệt trong ngân hàng để chuẩn bị buổi ôn tập và trình chiếu trên lớp.")
+        st.caption("Chọn câu hỏi trong ngân hàng để chuẩn bị buổi ôn tập và trình chiếu trên lớp.")
         if st.button("Chuẩn bị buổi ôn tập", key="assessment_hub_classroom", use_container_width=True):
             navigate("Lớp học ôn tập")
             st.rerun()
