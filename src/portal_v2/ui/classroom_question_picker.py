@@ -2,7 +2,7 @@
 
 R21 scope:
 - no database writes;
-- consumes already-approved question rows supplied by teacher_classroom_streamlit;
+- consumes current question rows from the bank supplied by teacher_classroom_streamlit;
 - provides visual filtering, preview, selected-count progress and system suggestion;
 - selection lives only in Streamlit session_state until the existing create-session RPC is called.
 """
@@ -179,7 +179,7 @@ font-weight:850;background:#edf3f7;color:#6b8091;border:1px solid #d4e1ea}
             st.rerun()
     with c:
         st.caption(
-            f"Đang hiển thị {len(filtered)} / {len(questions)} câu đã duyệt. "
+            f"Đang hiển thị {len(filtered)} / {len(questions)} câu trong ngân hàng. "
             + (f"Cần chọn đúng {target_count} câu." if require_exact else f"Tối đa {max_selected} câu.")
         )
 
