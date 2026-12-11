@@ -430,48 +430,7 @@ def _form(st: Any, client: Any, reviewer_user_id: str, grade: int,
     _approved_section(st, client, grade, codes, approved)
 
 
-def render_admin_math_question_review(st: Any, *, client: Any,
-                                       reviewer_user_id: str) -> None:
-    st.title("Duyệt câu hỏi môn Toán")
-    st.caption("Câu hỏi do USER gửi duyệt · phân theo lớp và dạng câu · duyệt từng câu, nhóm câu hoặc toàn bộ")
-    if client is None:
-        st.error("Chưa có kết nối dữ liệu.")
-        return
-    try:
-        catalog = SupabaseAssessmentExamSettingsCatalog(client=client,
-                                                        user_id=reviewer_user_id)
-        if not catalog.is_admin():
-            st.error("Chỉ tài khoản ADMIN được duyệt câu hỏi.")
-            return
-    except Exception as exc:
-        st.error(f"Không xác minh được quyền ADMIN: {exc}")
-        return
-    tabs = st.tabs([f"Câu hỏi Toán {grade}" for grade in (6, 7, 8, 9)])
-    known = set().union(*(codes for _, codes in QUESTION_FORMS))
-    for grade, tab in zip((6, 7, 8, 9), tabs):
-        with tab:
-            try:
-                rows, truncated = _questions(client, grade, "PENDING_REVIEW")
-                approved, approved_truncated = _questions(client, grade, "APPROVED")
-            except Exception as exc:
-                st.error(f"Không tải được câu hỏi Toán {grade}: {exc}")
-                continue
-            st.info(f"Toán {grade}: {len(rows)} câu hỏi USER gửi đang chờ duyệt.")
-            if truncated:
-                st.error("Hàng đợi vượt 10.000 câu. Chưa tải hết; cần thu hẹp hoặc phân trang máy chủ.")
-            if approved_truncated:
-                st.warning("Có hơn 10.000 câu đã duyệt; danh sách này chưa tải hết.")
-            unexpected = [r for r in rows if r.get("question_type_code") not in known]
-            if unexpected:
-                st.warning(f"Có {len(unexpected)} câu dùng mã dạng khác bốn mục trên; cần bổ sung ánh xạ trước khi duyệt.")
-                st.dataframe([{"Mã câu": _parent(r.get("assessment_question_items")).get("question_code"),
-                               "Dạng": r.get("question_type_code"), "Câu hỏi": r.get("prompt_text")}
-                              for r in unexpected], hide_index=True, use_container_width=True)
-            unexpected_approved = [r for r in approved if r.get("question_type_code") not in known]
-            if unexpected_approved:
-                st.warning(f"Có {len(unexpected_approved)} câu đã duyệt mang mã dạng khác bốn mục.")
-                st.dataframe([{"Mã câu": _parent(r.get("assessment_question_items")).get("question_code"),
-                               "Dạng": r.get("question_type_code"), "Câu hỏi": r.get("prompt_text")}
-                              for r in unexpected_approved], hide_index=True, use_container_width=True)
-            for title, codes in QUESTION_FORMS:
-                _form(st, client, reviewer_user_id, grade, title, codes, rows, approved)
+def render_admin_math_question_review(
+    st: Any, *, client: Any, reviewer_user_id: str
+) -> None:
+    st.info("Câu hỏi trong ngân hàng được sử dụng trực tiếp; không có hàng đợi phê duyệt.")
