@@ -281,6 +281,21 @@ def _working_from_version(
 ) -> dict[str, Any]:
     working = _new_working()
     item = dict(row.get("item") or {})
+    metadata = dict(row.get("metadata") or {})
+    for metadata_key, detail_key, code_field in (
+        ("requirement_codes", "requirements", "requirement_code"),
+        ("competency_codes", "competencies", "competency_code"),
+    ):
+        existing_codes = metadata.get(metadata_key) or []
+        if not isinstance(existing_codes, list):
+            existing_codes = []
+        linked_codes = [
+            str(link.get(code_field) or "") for link in (detail.get(detail_key) or [])
+        ]
+        metadata[metadata_key] = list(dict.fromkeys(
+            str(code) for code in [*existing_codes, *linked_codes] if str(code).strip()
+        ))
+
     working.update(
         {
             "question_id": row.get("question_id"),
@@ -305,7 +320,7 @@ def _working_from_version(
             "estimated_minutes": float(row.get("estimated_minutes") or 2.0),
             "default_score": float(row.get("default_score") or 0.25),
             "origin_type": str(row.get("origin_type") or "HUMAN"),
-            "metadata": dict(row.get("metadata") or {}),
+            "metadata": metadata,
             "working_token": str(uuid4()),
         }
     )
@@ -858,8 +873,22 @@ def _render_editor(
         issues.extend(additional_validator(updated))
     for issue in issues:
         st.warning(issue)
+    source_status = str(updated.get("source_status") or "NEW")
+    if source_status in EDITABLE_STATUSES:
+        save_label = "Lưu thay đổi"
+        success_message = "Đã cập nhật bản nháp trong ngân hàng câu hỏi."
+    elif source_status in {"APPROVED_SOURCE", "REJECTED_SOURCE"}:
+        save_label = "Tạo phiên bản sửa"
+        success_message = "Đã tạo phiên bản sửa mới; bản trước được giữ nguyên."
+    elif updated.get("origin_type") == "AI":
+        save_label = "Lưu câu AI vào ngân hàng"
+        success_message = "Đã lưu câu hỏi AI vào ngân hàng."
+    else:
+        save_label = "Lưu bản nháp vào ngân hàng"
+        success_message = "Đã lưu bản nháp vào ngân hàng câu hỏi."
+
     if st.button(
-        "Lưu câu AI vào ngân hàng" if updated.get("origin_type") == "AI" else "Lưu bản nháp vào ngân hàng",
+        save_label,
         type="primary",
         use_container_width=True,
         disabled=bool(issues) or not save_guard,
@@ -884,7 +913,7 @@ def _render_editor(
             }).execute()
             if not getattr(response, "data", None):
                 raise ValueError("CSDL không trả về mã phiên bản câu hỏi vừa lưu.")
-            st.success("Đã lưu câu hỏi vào ngân hàng.")
+            st.success(success_message)
             return True
         except Exception as exc:
             st.error(f"Không lưu được câu hỏi: {exc}")
@@ -1001,7 +1030,12 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
     metrics[2].metric("Chờ duyệt", counts.get("PENDING_REVIEW", 0))
     metrics[3].metric("Đã duyệt", counts.get("APPROVED", 0))
 
+    editor_open = bool(st.session_state.get("qst_editor_open"))
     if requested_mode == "Soạn & chỉnh sửa":
+        editor_open = True
+        st.session_state["qst_editor_open"] = True
+
+    if editor_open:
         editor_tab, bank_tab, preview_tab = st.tabs(
             ["✍️ Soạn & chỉnh sửa", "📖 Ngân hàng", "👁️ Xem trước"]
         )
@@ -1152,7 +1186,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                     str(row["question_version_id"]): row for row in filtered
                 }
                 selected = st.selectbox(
-                    "Chọn một version",
+                    "Chọn câu hỏi",
                     list(lookup),
                     format_func=lambda version_id: (
                         f"{(lookup[version_id].get('item') or {}).get('question_code', '')}"
@@ -1181,13 +1215,14 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
 
                 if status in EDITABLE_STATUSES and is_current_version and item_is_active:
                     if action.button(
-                        "✍️ Mở để chỉnh",
+                        "✏️ Chỉnh sửa câu hỏi",
                         use_container_width=True,
                         key=f"qst_r2b_edit_{selected}",
                     ):
                         st.session_state[WORKING_KEY] = _working_from_version(
                             row, detail, as_revision=False
                         )
+                        st.session_state["qst_editor_open"] = True
                         st.session_state["qst_requested_mode"] = "Soạn & chỉnh sửa"
                         st.rerun()
                 elif status in {"APPROVED", "REJECTED"} and is_current_version and item_is_active:
@@ -1199,6 +1234,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                         st.session_state[WORKING_KEY] = _working_from_version(
                             row, detail, as_revision=True
                         )
+                        st.session_state["qst_editor_open"] = True
                         st.session_state["qst_requested_mode"] = "Soạn & chỉnh sửa"
                         st.rerun()
                 else:
@@ -1250,12 +1286,18 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
             key="qst_r2b_new_question",
         ):
             st.session_state[WORKING_KEY] = _new_working()
+            st.session_state["qst_editor_open"] = True
             st.session_state["qst_requested_mode"] = "Soạn & chỉnh sửa"
             st.rerun()
 
     with editor_tab:
+        if st.session_state.get("qst_editor_open"):
+            if st.button("← Quay lại ngân hàng", key="qst_return_to_bank"):
+                st.session_state["qst_editor_open"] = False
+                st.rerun()
         if _render_editor(st, client=client, versions=versions):
             st.session_state[WORKING_KEY] = _new_working()
+            st.session_state["qst_editor_open"] = False
             st.rerun()
 
     with preview_tab:
