@@ -185,19 +185,88 @@ def render_ai_question_drafts(*, st: Any, client: Any, user_id: str,
             st.warning("Chưa có năng lực toán học để liên kết câu hỏi.")
             return
         existing = _rows(client.table("assessment_question_items")
-                         .select("question_code")
+                         .select("question_id,question_code,current_version_number")
                          .eq("owner_user_id", user_id)
                          .like("question_code", "AI-%").limit(1000))
-        existing_codes = {row["question_code"] for row in existing}
         if len(existing) == 1000:
             st.warning("Danh sách câu AI vượt giới hạn; cần phân trang trước khi tiếp tục.")
             return
+        existing_status_by_code: dict[str, str] = {}
+        if existing:
+            existing_versions = _rows(client.table("assessment_question_versions")
+                                       .select("question_id,version_number,review_status")
+                                       .in_("question_id", [row["question_id"] for row in existing]).limit(2000))
+            current_by_id = {str(row["question_id"]): int(row.get("current_version_number") or 0)
+                             for row in existing}
+            version_status_by_id = {(str(row["question_id"]), int(row["version_number"])): str(row["review_status"])
+                                    for row in existing_versions}
+            existing_status_by_code = {
+                str(row["question_code"]): version_status_by_id.get(
+                    (str(row["question_id"]), current_by_id[str(row["question_id"])]), "UNKNOWN")
+                for row in existing
+            }
+        bank_items = _rows(client.table("assessment_question_items")
+                           .select("question_id,grade_level,current_version_number,lifecycle_status")
+                           .eq("owner_user_id", user_id).eq("subject_code", "MATH")
+                           .in_("grade_level", [6, 7, 8, 9]).limit(1000))
+        if len(bank_items) == 1000:
+            st.warning("Ngân hàng vượt giới hạn đọc một lượt; cần dùng phân trang trước khi đối chiếu độ phủ ma trận.")
+            return
+        bank_ids = [row["question_id"] for row in bank_items]
+        approved_versions = []
+        primary_links = []
+        if bank_ids:
+            approved_versions = _rows(client.table("assessment_question_versions")
+                                      .select("question_version_id,question_id,version_number,question_type_code,cognitive_level_code,default_score,review_status,locked_at")
+                                      .in_("question_id", bank_ids).eq("review_status", "APPROVED").limit(2000))
+            primary_links = _rows(client.table("assessment_question_requirement_links")
+                                  .select("question_version_id,requirement_code,link_role")
+                                  .eq("link_role", "PRIMARY").limit(5000))
+            if len(primary_links) == 5000:
+                st.warning("Danh sách liên kết YCCĐ vượt giới hạn đối chiếu một lượt; chưa thể xác nhận độ phủ ma trận.")
+                return
     except Exception as exc:
         st.error(f"Không tải được vị trí câu: {exc}")
         return
-    remaining = [row for row in slots if "AI-" + row["slot_id"].replace("-", "")
-                 not in existing_codes]
-    st.info(f"Đã tạo {len(slots)-len(remaining)}/{len(slots)} câu AI theo vị trí ma trận.")
+    items_by_id = {str(row["question_id"]): row for row in bank_items
+                   if row.get("lifecycle_status") == "ACTIVE"}
+    links_by_version: dict[str, set[str]] = {}
+    for link in primary_links:
+        links_by_version.setdefault(str(link["question_version_id"]), set()).add(str(link["requirement_code"]))
+    approved_current = []
+    for version in approved_versions:
+        item = items_by_id.get(str(version["question_id"]))
+        if (item and int(item.get("current_version_number") or 0) == int(version.get("version_number") or 0)
+                and version.get("locked_at")):
+            approved_current.append({**version, "grade_level": int(item["grade_level"])})
+    ready_slot_ids = set()
+    for slot in slots:
+        if any(
+            row["grade_level"] == grade_level
+            and row["question_type_code"] == slot["question_type_code"]
+            and row["cognitive_level_code"] == slot["cognitive_level_code"]
+            and abs(float(row["default_score"]) - float(slot["target_score"])) < 0.005
+            and str(slot["requirement_code"]) in links_by_version.get(str(row.get("question_version_id", "")), set())
+            for row in approved_current
+        ):
+            ready_slot_ids.add(str(slot["slot_id"]))
+    resumable_statuses = {"DRAFT", "AI_PROPOSED", "PENDING_REVIEW", "APPROVED", "REVISION_REQUIRED"}
+    remaining = [row for row in slots if str(row["slot_id"]) not in ready_slot_ids
+                 and existing_status_by_code.get("AI-" + row["slot_id"].replace("-", "")) not in resumable_statuses | {"RETIRED"}]
+    st.info(f"Đã duyệt và khớp ma trận: {len(ready_slot_ids)}/{len(slots)} vị trí.")
+    st.dataframe([{
+        "Vị trí": row["display_position"],
+        "YCCĐ": row["requirement_code"],
+        "Dạng": row["question_type_code"],
+        "Mức độ": row["cognitive_level_code"],
+        "Điểm": row["target_score"],
+        "Tiến độ": ("Đã có câu duyệt phù hợp" if str(row["slot_id"]) in ready_slot_ids else
+                   "Câu AI đã duyệt, chưa khớp ma trận" if existing_status_by_code.get("AI-" + row["slot_id"].replace("-", "")) == "APPROVED" else
+                   "Cần tạo phiên bản mới sau khi từ chối" if existing_status_by_code.get("AI-" + row["slot_id"].replace("-", "")) == "REJECTED" else
+                   "Đã ngừng sử dụng" if existing_status_by_code.get("AI-" + row["slot_id"].replace("-", "")) == "RETIRED" else
+                   "Câu AI đang chờ xử lý" if existing_status_by_code.get("AI-" + row["slot_id"].replace("-", "")) in resumable_statuses else
+                   "Còn thiếu câu"),
+    } for row in slots], hide_index=True, use_container_width=True)
     approved = []
     try:
         owned_items = _rows(client.table("assessment_question_items")
@@ -244,8 +313,13 @@ def render_ai_question_drafts(*, st: Any, client: Any, user_id: str,
                             st.error(f"Không gửi duyệt được: {exc}")
     except Exception as exc:
         st.error(f"Không đọc được các câu hỏi đã lưu: {exc}")
-    if not remaining and not approved:
-        st.success("Đã tạo đủ câu nháp. Hãy kiểm tra và gửi từng câu sang duyệt ngân hàng.")
+    if not remaining and len(ready_slot_ids) == len(slots):
+        st.success("Mọi vị trí của ma trận đều có câu đã duyệt phù hợp.")
+    elif not remaining and not approved:
+        active_ai = any(existing_status_by_code.get("AI-" + row["slot_id"].replace("-", "")) in resumable_statuses
+                        for row in slots)
+        st.info("Các vị trí còn lại đã có câu AI. Hãy mở ngân hàng câu hỏi để hoàn thiện và gửi duyệt." if active_ai
+                else "Một số câu đã ngừng sử dụng. Tạo câu mới thủ công trong ngân hàng hoặc nhờ quản trị viên khôi phục vị trí.")
     if not remaining:
         return
     labels = {f"Vị trí {row['display_position']} · {row['requirement_code']} · "
@@ -287,6 +361,7 @@ def render_ai_question_drafts(*, st: Any, client: Any, user_id: str,
                         if slot["requirement_code"] not in requirements:
                             raise ValueError("Thiếu nội dung YCCĐ " + slot["requirement_code"])
                         st.session_state[key] = draft(slot)
+                        st.session_state.pop("assessment_ai_working_" + slot["slot_id"], None)
                     except Exception as exc:
                         st.error(f"Dừng ở vị trí {slot['display_position']}: {exc}")
                         break
@@ -301,24 +376,57 @@ def render_ai_question_drafts(*, st: Any, client: Any, user_id: str,
             try:
                 with st.spinner("Đang soạn câu hỏi…"):
                     st.session_state[state_key] = draft(chosen)
+                    st.session_state.pop("assessment_ai_working_" + chosen["slot_id"], None)
             except Exception as exc:
                 st.error(f"Không tạo được câu hỏi: {exc}")
     candidate = st.session_state.get(state_key)
     if candidate is None:
         return
-    edited = st.text_area("Rà soát và sửa JSON câu hỏi, đáp án, lời giải",
-                          json.dumps(candidate, ensure_ascii=False, indent=2),
-                          height=350, key="assessment_ai_edit_" + chosen["slot_id"])
-    if st.button("Lưu câu nháp AI", key="assessment_ai_save"):
-        try:
-            revised = json.loads(edited)
-            response = client.rpc("create_ai_question_from_blueprint_slot", {
-                "target_slot_id": chosen["slot_id"],
-                "target_competency_code": competency,
-                "target_candidate": revised,
-            }).execute()
-            st.session_state.pop(state_key, None)
-            st.success(f"Đã lưu câu nháp AI, phiên bản {response.data}. Chưa gửi duyệt.")
-            st.rerun()
-        except Exception as exc:
-            st.error(f"Không lưu được câu nháp: {exc}")
+    from portal_v2.ui.question_studio_streamlit import (
+        _load_versions,
+        candidate_to_working,
+        render_question_editor,
+    )
+    working_key = "assessment_ai_working_" + chosen["slot_id"]
+    if working_key not in st.session_state:
+        st.session_state[working_key] = candidate_to_working(
+            candidate,
+            grade_level=grade_level,
+            question_type_code=chosen["question_type_code"],
+            cognitive_level_code=chosen["cognitive_level_code"],
+            default_score=float(chosen["target_score"]),
+            question_code="AI-" + str(chosen["slot_id"]).replace("-", ""),
+            requirement_code=str(chosen["requirement_code"]),
+            competency_code=str(competency),
+            origin_type="AI",
+            metadata={
+                "blueprint_version_id": str(blueprint_version_id),
+                "blueprint_slot_id": str(chosen["slot_id"]),
+                "display_position": int(chosen["display_position"]),
+                "topic_code": str(chosen["topic_code"]),
+            },
+        )
+    st.caption("Sửa câu hỏi, đáp án và lời giải trong cùng bộ biên tập của ngân hàng. Câu được lưu ở trạng thái Bản nháp AI.")
+    try:
+        bank_versions = _load_versions(client, user_id)
+    except Exception as exc:
+        st.error(f"Không tải được ngân hàng để mở bộ biên tập: {exc}")
+        return
+    rejected_code = "AI-" + str(chosen["slot_id"]).replace("-", "")
+    rejected_source = next((row for row in bank_versions
+                            if str((row.get("item") or {}).get("question_code")) == rejected_code
+                            and row.get("review_status") == "REJECTED"
+                            and int(row.get("version_number") or 0) == int((row.get("item") or {}).get("current_version_number") or 0)), None)
+    if rejected_source:
+        working = dict(st.session_state[working_key])
+        working["question_id"] = rejected_source.get("question_id")
+        working["source_version_id"] = rejected_source.get("question_version_id")
+        working["source_status"] = "REJECTED_SOURCE"
+        st.session_state[working_key] = working
+    if render_question_editor(
+        st=st, client=client, versions=bank_versions, state_key=working_key,
+    ):
+        st.session_state.pop(state_key, None)
+        st.session_state.pop(working_key, None)
+        st.success("Đã lưu câu AI vào ngân hàng ở trạng thái Bản nháp AI.")
+        st.rerun()

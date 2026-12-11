@@ -2161,10 +2161,20 @@ def main() -> None:
         )
 
     elif selected == "AI xây dựng ngân hàng câu hỏi":
-        from portal_v2.ui.assessment_content_question_streamlit import (
-            render_content_question_authoring,
-        )
-        render_content_question_authoring(st=st, client=client, user_id=str(user_id))
+        if st.session_state.pop("qst_open_ai_content", False):
+            from portal_v2.ui.assessment_content_question_streamlit import (
+                render_content_question_authoring,
+            )
+            render_content_question_authoring(
+                st=st, client=client, user_id=str(user_id),
+                navigate=lambda page: select_portal_page(st.session_state, page),
+            )
+        else:
+            from portal_v2.ui.question_studio_streamlit import render_question_studio
+            render_question_studio(
+                st=st, client=client, user_id=str(user_id),
+                navigate=lambda page: select_portal_page(st.session_state, page),
+            )
 
     elif selected == "Lớp học ôn tập":
         from portal_v2.ui.teacher_classroom_streamlit import render_teacher_classroom
@@ -2189,6 +2199,7 @@ def main() -> None:
             st=st,
             client=client,
             user_id=str(user_id),
+            navigate=lambda page: select_portal_page(st.session_state, page),
         )
 
     elif selected == "Tạo đề kiểm tra":
@@ -2211,6 +2222,7 @@ def main() -> None:
             st=st,
             client=client,
             user_id=str(user_id),
+            navigate=lambda page: select_portal_page(st.session_state, page),
         )
 
     elif selected == "Tạo đề kiểm tra Toán 6–9":
