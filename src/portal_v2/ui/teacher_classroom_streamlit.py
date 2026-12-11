@@ -811,7 +811,7 @@ div.st-key-classroom_create_button button:disabled p{color:#233e5b!important}
 div.st-key-classroom_question{border-width:2px;border-radius:23px;box-shadow:0 8px 0 #bdd5e5,0 24px 36px #06284b22}
 div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-serif}
 </style><div class="classroom-hero"><div class="classroom-kicker">MATHTEACHER AI · KHÔNG GIAN DẠY HỌC</div>
-<h2>Lớp học ôn tập</h2><p>Chọn câu hỏi đã duyệt, trình chiếu trên lớp và mang theo bản dùng khi mất mạng.</p></div>""", unsafe_allow_html=True)
+<h2>Lớp học ôn tập</h2><p>Chọn câu hỏi trong ngân hàng, trình chiếu trên lớp và mang theo bản dùng khi mất mạng.</p></div>""", unsafe_allow_html=True)
     try:
         bank = _question_bank(client, user_id)
         sessions = _rows(_execute_classroom_read(
