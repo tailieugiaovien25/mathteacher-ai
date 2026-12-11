@@ -74,7 +74,7 @@ def _classify_multiple_choice(detail: dict, transcript: str) -> tuple[str, str]:
     correct_options = [option for option in options if option.get("is_correct")]
     correct_codes = [str(option.get("option_code", "")).strip() for option in correct_options]
     if not correct_codes:
-        return "teacher-check", f"Học sinh chọn phương án {code}; câu hỏi chưa có đáp án chuẩn đã duyệt."
+        return "teacher-check", f"Học sinh chọn phương án {code}; câu hỏi chưa có đáp án chuẩn."
     is_correct = bool(selected.get("is_correct"))
     reference = ", ".join(correct_codes)
     outcome = "ĐÚNG" if is_correct else "SAI"
@@ -116,14 +116,14 @@ def build_offline_wheel(
 ) -> bytes:
     """Build the R15 lucky-wheel stage.
 
-    The game intentionally uses exactly nine approved classroom-session slides:
+    The game intentionally uses exactly nine classroom-session slides:
     one fixed 40-degree wheel segment and one numbered tile per question.
     The wheel never writes to the database; local score/progress state stays in
     browser storage scoped to the classroom session.
     """
     if len(slides) != WHEEL_QUESTION_COUNT:
         raise ValueError(
-            f"Vòng quay may mắn cần đúng {WHEEL_QUESTION_COUNT} câu đã duyệt "
+            f"Vòng quay may mắn cần đúng {WHEEL_QUESTION_COUNT} câu "
             f"(hiện có {len(slides)} câu)."
         )
 
