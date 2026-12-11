@@ -309,7 +309,7 @@ def _load_owned_content_versions(client: Any, user_id: str, grade: int) -> tuple
     items = items[:500]
     item_by_id = {str(item["question_id"]): item for item in items}
     versions = _rows(client.table("assessment_question_versions")
-                     .select("question_version_id,question_id,version_number,prompt_text,question_type_code,cognitive_level_code,default_score,estimated_minutes,origin_type,metadata")
+                     .select("question_version_id,question_id,version_number,prompt_text,stimulus_text,instruction_text,question_type_code,cognitive_level_code,default_score,estimated_minutes,origin_type,metadata")
                      .in_("question_id", list(item_by_id)).limit(1000))
     for version in versions:
         item = item_by_id.get(str(version.get("question_id")), {})
@@ -546,6 +546,8 @@ def _candidate_from_saved_question(version: dict, detail: dict[str, list[dict]])
                           (detail["solutions"] or [{}])[0])
     return {
         "prompt_text": str(version.get("prompt_text") or ""),
+        "stimulus_text": str(version.get("stimulus_text") or ""),
+        "instruction_text": str(version.get("instruction_text") or ""),
         "answer": str(first_answer.get("exact_answer_text") or ""),
         "solution": str(first_solution.get("solution_text") or ""),
         "options": [{"text": row["option_text"], "is_correct": row["is_correct"]}
