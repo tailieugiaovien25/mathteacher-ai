@@ -890,12 +890,21 @@ def render_assessment_builder_page(
     *,
     st: object,
     initial_grade_level: int = 6,
+    navigate=None,
 ) -> None:
     """Render configuration, automatic PPCT scope suggestion, and preview."""
     if initial_grade_level not in SUPPORTED_GRADES:
         initial_grade_level = 6
 
     _inject_builder_css(st)
+    if navigate is not None:
+        from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_navigation
+
+        render_assessment_workflow_navigation(
+            st,
+            current_step="generate",
+            navigate=navigate,
+        )
 
     st.markdown('<div class="math69-hero">', unsafe_allow_html=True)
     st.title(ASSESSMENT_BUILDER_TITLE)

@@ -598,10 +598,24 @@ def _render_edit_content_question(st: Any, client: Any, version: dict,
 
 def render_content_question_authoring(*, st: Any, client: Any, user_id: str, navigate=None) -> None:
     _show_bank_style(st)
-    st.markdown('<div class="qb-hero"><div class="qb-eyebrow">Công cụ giáo viên · Toán THCS</div>'
-                '<h2>AI xây dựng ngân hàng câu hỏi</h2>'
-                '<p>Quản lý câu đã tạo và soạn câu mới theo nội dung sách giáo khoa.</p></div>',
-                unsafe_allow_html=True)
+    if navigate is not None:
+        from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_header
+
+        render_assessment_workflow_header(
+            st,
+            current_step="questions",
+            title="Tạo câu hỏi từ nội dung SGK",
+            description=(
+                "Chọn bài học, chuẩn cần đạt và dạng câu hỏi; rà soát kết quả "
+                "rồi lưu vào cùng ngân hàng câu hỏi."
+            ),
+            navigate=navigate,
+        )
+    else:
+        st.markdown('<div class="qb-hero"><div class="qb-eyebrow">Công cụ giáo viên · Toán THCS</div>'
+                    '<h2>AI xây dựng ngân hàng câu hỏi</h2>'
+                    '<p>Quản lý câu đã tạo và soạn câu mới theo nội dung sách giáo khoa.</p></div>',
+                    unsafe_allow_html=True)
     if "content_ai_workspace_view" not in st.session_state:
         st.session_state["content_ai_workspace_view"] = "Xem ngân hàng"
     nav_left, nav_right = st.columns(2)

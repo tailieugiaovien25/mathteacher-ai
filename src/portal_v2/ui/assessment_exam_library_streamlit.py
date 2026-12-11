@@ -190,13 +190,30 @@ def render_assessment_exam_library_page(
 ) -> None:
     """Render a teacher-owned exam library with safe draft downloads."""
 
-    st.title("Thư viện đề kiểm tra")
-    st.caption(
-        "Tra cứu các phiên bản đề bạn đã tạo. Thư viện chỉ hiển thị dữ liệu "
-        "thuộc tài khoản đang đăng nhập; tải bản nháp không làm thay đổi trạng thái duyệt."
-    )
-    if navigate is not None and st.button("Mở ngân hàng câu hỏi", key="exam_library_open_questions"):
-        navigate("Xưởng câu hỏi")
+    if navigate is not None:
+        from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_header
+
+        render_assessment_workflow_header(
+            st,
+            current_step="library",
+            title="Thư viện đề kiểm tra",
+            description=(
+                "Tìm lại các phiên bản đề, theo dõi trạng thái và chuẩn bị "
+                "tệp Word phù hợp với quyền hiện tại."
+            ),
+            navigate=navigate,
+        )
+    else:
+        st.title("Thư viện đề kiểm tra")
+        st.caption(
+            "Tra cứu các phiên bản đề bạn đã tạo. Thư viện chỉ hiển thị dữ liệu "
+            "thuộc tài khoản đang đăng nhập; tải bản nháp không làm thay đổi trạng thái duyệt."
+        )
+    if navigate is not None and st.button(
+        "Xuất bộ tài liệu từ đề đã phát hành",
+        key="exam_library_open_published_export",
+    ):
+        navigate("Xuất đề kiểm tra")
         st.rerun()
     try:
         source = catalog or SupabaseAssessmentExamLibrary(
@@ -209,25 +226,58 @@ def render_assessment_exam_library_page(
 
     if not entries:
         st.info("Bạn chưa có đề kiểm tra nào được lưu.")
+        st.caption("Bắt đầu từ bước Thiết đặt và Ma trận, sau đó tạo đề để lưu phiên bản đầu tiên.")
         return
 
+    status_counts: dict[str, int] = {}
+    for entry in entries:
+        status_counts[entry.assembly_status] = status_counts.get(entry.assembly_status, 0) + 1
+    metrics = st.columns(4)
+    metrics[0].metric("Tổng phiên bản", len(entries))
+    metrics[1].metric(
+        "Bản nháp",
+        status_counts.get("DRAFT", 0) + status_counts.get("ASSEMBLED", 0),
+    )
+    metrics[2].metric("Chờ duyệt", status_counts.get("PENDING_REVIEW", 0))
+    metrics[3].metric(
+        "Đã duyệt / phát hành",
+        status_counts.get("APPROVED", 0) + status_counts.get("PUBLISHED", 0),
+    )
+
     grades = sorted({entry.grade_level for entry in entries})
+    years = sorted({entry.academic_year for entry in entries if entry.academic_year}, reverse=True)
+    semesters = sorted({entry.semester_number for entry in entries if entry.semester_number is not None})
     statuses = sorted({entry.assembly_status for entry in entries})
-    filter_columns = st.columns((1, 1, 2))
+    filter_columns = st.columns(4)
     with filter_columns[0]:
         selected_grade = st.selectbox(
             "Khối lớp", ("Tất cả", *grades), key="exam_library_grade"
         )
     with filter_columns[1]:
+        selected_year = st.selectbox(
+            "Năm học", ("Tất cả", *years), key="exam_library_year"
+        )
+    with filter_columns[2]:
+        semester_labels = {"Tất cả": None}
+        semester_labels.update({f"Học kỳ {value}": value for value in semesters})
+        selected_semester_label = st.selectbox(
+            "Học kỳ", tuple(semester_labels), key="exam_library_semester"
+        )
+    with filter_columns[3]:
         selected_status = st.selectbox(
             "Trạng thái",
             ("Tất cả", *(_STATUS_LABELS[value] for value in statuses)),
             key="exam_library_status",
         )
-    with filter_columns[2]:
+    search_columns = st.columns((2, 1))
+    with search_columns[0]:
         query = st.text_input(
-            "Tìm theo tên hoặc mã đề", key="exam_library_search"
+            "Tìm theo tên, mã đề hoặc ngày kiểm tra", key="exam_library_search"
         ).strip().casefold()
+    with search_columns[1]:
+        sort_by = st.selectbox(
+            "Sắp xếp", ("Mới nhất", "Cũ nhất"), key="exam_library_sort"
+        )
 
     label_to_status = {
         _STATUS_LABELS[status]: status for status in statuses
@@ -235,6 +285,11 @@ def render_assessment_exam_library_page(
     filtered = tuple(
         entry for entry in entries
         if (selected_grade == "Tất cả" or entry.grade_level == selected_grade)
+        and (selected_year == "Tất cả" or entry.academic_year == selected_year)
+        and (
+            selected_semester_label == "Tất cả"
+            or entry.semester_number == semester_labels[selected_semester_label]
+        )
         and (
             selected_status == "Tất cả"
             or entry.assembly_status == label_to_status.get(selected_status)
@@ -243,30 +298,48 @@ def render_assessment_exam_library_page(
             not query
             or query in entry.title.casefold()
             or query in entry.exam_code.casefold()
+            or query in entry.scheduled_date.casefold()
         )
     )
+    if sort_by == "Cũ nhất":
+        filtered = tuple(sorted(filtered, key=lambda entry: entry.created_at))
+    else:
+        filtered = tuple(sorted(filtered, key=lambda entry: entry.created_at, reverse=True))
     st.caption(f"Hiển thị {len(filtered)} / {len(entries)} phiên bản đề.")
     if not filtered:
         st.info("Không có đề phù hợp với bộ lọc hiện tại.")
         return
 
     _render_entry_table(st, filtered)
-    exportable = tuple(
-        entry for entry in filtered
-        if entry.assembly_status in _DRAFT_EXPORTABLE
-    )
-    if not exportable:
-        st.caption(
-            "Chỉ đề đã ráp hoặc đang chờ duyệt mới có thể tải bộ Word bản nháp."
-        )
-        return
-
     selected = st.selectbox(
-        "Chọn đề để tải bộ Word bản nháp",
-        exportable,
+        "Chọn phiên bản đề để xem chi tiết",
+        filtered,
         format_func=lambda entry: entry.label,
         key="exam_library_export_version",
     )
+    with st.container(border=True):
+        st.markdown("#### " + selected.title)
+        details = st.columns(4)
+        details[0].caption(f"Mã đề · {selected.exam_code or 'Chưa đặt'}")
+        details[1].caption(f"Khối · {selected.grade_level}")
+        details[2].caption(f"Phiên bản · v{selected.version_number}")
+        details[3].caption(_STATUS_LABELS[selected.assembly_status])
+        st.caption(
+            " · ".join(
+                value for value in (
+                    selected.academic_year,
+                    f"Học kỳ {selected.semester_number}" if selected.semester_number else "",
+                    selected.scheduled_date,
+                    selected.subject_code,
+                ) if value
+            ) or "Chưa có thông tin lịch kiểm tra."
+        )
+    if selected.assembly_status not in _DRAFT_EXPORTABLE:
+        st.info(
+            "Có thể xem đề ở thư viện. Tải bộ Word bản nháp chỉ khả dụng "
+            "với đề đã ráp hoặc đang chờ duyệt."
+        )
+        return
     if st.button(
         "Chuẩn bị bộ Word bản nháp",
         type="primary",

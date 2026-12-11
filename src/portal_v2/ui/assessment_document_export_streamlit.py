@@ -238,14 +238,29 @@ def render_assessment_document_export_page(
     user_id: str,
     catalog: Any | None = None,
     service_factory: Callable[..., Any] = _default_service,
+    navigate=None,
 ) -> None:
     """Render a post-publication export page for a signed-in user."""
 
-    st.title("Xuất đề kiểm tra")
-    st.caption(
-        "Xuất ma trận, bản đặc tả, đề, đáp án và hướng dẫn chấm "
-        "từ phiên bản đã được duyệt và xuất bản."
-    )
+    if navigate is not None:
+        from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_header
+
+        render_assessment_workflow_header(
+            st,
+            current_step="export",
+            title="Xuất đề kiểm tra",
+            description=(
+                "Xuất ma trận, bản đặc tả, đề, đáp án và hướng dẫn chấm "
+                "từ phiên bản đã được duyệt và xuất bản."
+            ),
+            navigate=navigate,
+        )
+    else:
+        st.title("Xuất đề kiểm tra")
+        st.caption(
+            "Xuất ma trận, bản đặc tả, đề, đáp án và hướng dẫn chấm "
+            "từ phiên bản đã được duyệt và xuất bản."
+        )
     st.info(
         "Trang này không phê duyệt hoặc xuất bản đề. Hệ thống chỉ dùng "
         "snapshot đã khóa và bộ mẫu đang hoạt động."

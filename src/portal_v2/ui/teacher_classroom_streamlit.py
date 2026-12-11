@@ -778,8 +778,16 @@ if(e.key.toLowerCase()==='f'&&!e.repeat)document.querySelector('#fullscreen').cl
     return html.encode("utf-8")
 
 
-def render_teacher_classroom(st: Any, client: Any, user_id: str) -> None:
+def render_teacher_classroom(st: Any, client: Any, user_id: str, navigate=None) -> None:
     """Only authenticated teachers can access this page via teacher portal."""
+    if navigate is not None:
+        from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_navigation
+
+        render_assessment_workflow_navigation(
+            st,
+            current_step="support",
+            navigate=navigate,
+        )
     st.markdown("""<style>
 div.st-key-classroom_question{background:linear-gradient(165deg,#ffffff,#f5faff);border:1px solid #c5def0;
 border-radius:22px;padding:clamp(18px,4vw,48px);box-shadow:0 18px 48px #0a315222}

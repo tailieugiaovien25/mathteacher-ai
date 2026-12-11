@@ -951,8 +951,22 @@ def render_question_editor(
 
 def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None) -> None:
     """Render the bank, reusable editor and review entry point."""
-    st.title("📚 Ngân hàng câu hỏi")
-    st.caption("Tạo câu thủ công hoặc bằng AI, chỉnh sửa bản nháp, gửi duyệt và theo dõi trạng thái tại một nơi.")
+    if navigate is not None:
+        from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_header
+
+        render_assessment_workflow_header(
+            st,
+            current_step="questions",
+            title="Ngân hàng câu hỏi",
+            description=(
+                "Tạo câu thủ công hoặc bằng AI, chỉnh sửa bản nháp, gửi duyệt "
+                "và theo dõi trạng thái tại một nơi."
+            ),
+            navigate=navigate,
+        )
+    else:
+        st.title("📚 Ngân hàng câu hỏi")
+        st.caption("Tạo câu thủ công hoặc bằng AI, chỉnh sửa bản nháp, gửi duyệt và theo dõi trạng thái tại một nơi.")
     st.info("Câu đã duyệt luôn được giữ nguyên. Khi sửa câu đã duyệt, hệ thống tạo phiên bản mới để gửi duyệt lại.")
     if navigate is not None and st.button("✨ Tạo câu theo nội dung SGK bằng AI", key="qst_open_content_ai"):
         st.session_state["qst_open_ai_content"] = True
@@ -1006,7 +1020,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                 "Bạn có thể tạo bản nháp làm việc mới."
             )
         else:
-            f1, f2, f3 = st.columns(3)
+            f1, f2, f3, f4 = st.columns(4)
             grade_filter = f1.selectbox(
                 "Lọc lớp",
                 ("Tất cả", 6, 7, 8, 9),
@@ -1038,9 +1052,33 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                 format_func=lambda value: "Tất cả" if value == "Tất cả" else _QUESTION_TYPE_LABELS.get(value, value),
                 key="qst_r2b_filter_type",
             )
+            cognitive_levels = sorted(
+                {
+                    str(row.get("cognitive_level_code") or "")
+                    for row in bank_rows
+                    if str(row.get("cognitive_level_code") or "")
+                }
+            )
+            cognitive_filter = f4.selectbox(
+                "Lọc mức độ",
+                ["Tất cả", *cognitive_levels],
+                format_func=lambda value: (
+                    "Tất cả" if value == "Tất cả"
+                    else _COGNITIVE_LABELS.get(value, value)
+                ),
+                key="qst_r2b_filter_cognitive",
+            )
 
             filtered = []
-            search = st.text_input("Tìm theo mã hoặc nội dung", key="qst_search_bank").strip().casefold()
+            search_col, sort_col = st.columns((2, 1))
+            search = search_col.text_input(
+                "Tìm theo mã hoặc nội dung", key="qst_search_bank"
+            ).strip().casefold()
+            sort_by = sort_col.selectbox(
+                "Sắp xếp",
+                ("Mới cập nhật", "Mã câu A–Z", "Khối lớp"),
+                key="qst_sort_bank",
+            )
             for row in bank_rows:
                 item = dict(row.get("item") or {})
                 if (
@@ -1058,27 +1096,56 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                     and str(row.get("question_type_code")) != type_filter
                 ):
                     continue
+                if (
+                    cognitive_filter != "Tất cả"
+                    and str(row.get("cognitive_level_code")) != cognitive_filter
+                ):
+                    continue
                 if search and search not in str((row.get("item") or {}).get("question_code", "")).casefold() and search not in str(row.get("prompt_text") or "").casefold():
                     continue
                 filtered.append(row)
 
-            st.dataframe(
-                [
-                    {
-                        "Mã câu": (row.get("item") or {}).get("question_code"),
-                        "Lớp": (row.get("item") or {}).get("grade_level"),
-                        "Version": row.get("version_number"),
-                        "Trạng thái": _STATUS_LABELS.get(str(row.get("review_status") or ""), row.get("review_status")),
-                        "Dạng": row.get("question_type_code"),
-                        "Mức độ": row.get("cognitive_level_code"),
-                        "Điểm": row.get("default_score"),
-                        "Câu hỏi": row.get("prompt_text"),
-                    }
-                    for row in filtered
-                ],
-                hide_index=True,
-                use_container_width=True,
-            )
+            if sort_by == "Mã câu A–Z":
+                filtered.sort(
+                    key=lambda row: str(
+                        (row.get("item") or {}).get("question_code") or ""
+                    ).casefold()
+                )
+            elif sort_by == "Khối lớp":
+                filtered.sort(
+                    key=lambda row: (
+                        int((row.get("item") or {}).get("grade_level") or 0),
+                        str((row.get("item") or {}).get("question_code") or "").casefold(),
+                    )
+                )
+
+            st.caption(f"Đang hiển thị {len(filtered)} / {len(bank_rows)} câu hỏi.")
+
+            table_rows = [
+                {
+                    "Mã câu": (row.get("item") or {}).get("question_code"),
+                    "Lớp": (row.get("item") or {}).get("grade_level"),
+                    "Phiên bản": row.get("version_number"),
+                    "Trạng thái": _STATUS_LABELS.get(
+                        str(row.get("review_status") or ""), row.get("review_status")
+                    ),
+                    "Dạng": _QUESTION_TYPE_LABELS.get(
+                        str(row.get("question_type_code") or ""),
+                        row.get("question_type_code"),
+                    ),
+                    "Mức độ": _COGNITIVE_LABELS.get(
+                        str(row.get("cognitive_level_code") or ""),
+                        row.get("cognitive_level_code"),
+                    ),
+                    "Điểm": row.get("default_score"),
+                    "Câu hỏi": row.get("prompt_text"),
+                }
+                for row in filtered
+            ]
+            if table_rows:
+                st.dataframe(table_rows, hide_index=True, use_container_width=True)
+            else:
+                st.info("Không có câu hỏi phù hợp với bộ lọc hiện tại.")
 
             if filtered:
                 lookup = {

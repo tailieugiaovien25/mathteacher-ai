@@ -246,13 +246,27 @@ def _default_competency_targets(values: Mapping[str, object]) -> list[dict[str, 
 
 
 def render_assessment_exam_settings_page(
-    *, st: Any, client: Any, user_id: str
+    *, st: Any, client: Any, user_id: str, navigate=None
 ) -> None:
-    st.title("Thiết đặt đề kiểm tra")
-    st.caption(
-        "Cấu hình phạm vi dạy học, SGK, YCCĐ, phẩm chất, năng lực và "
-        "chính sách tạo đề bằng dữ liệu có phiên bản."
-    )
+    if navigate is not None:
+        from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_header
+
+        render_assessment_workflow_header(
+            st,
+            current_step="settings",
+            title="Thiết đặt đề kiểm tra",
+            description=(
+                "Cấu hình phạm vi dạy học, SGK, YCCĐ, phẩm chất, năng lực và "
+                "chính sách tạo đề bằng dữ liệu có phiên bản."
+            ),
+            navigate=navigate,
+        )
+    else:
+        st.title("Thiết đặt đề kiểm tra")
+        st.caption(
+            "Cấu hình phạm vi dạy học, SGK, YCCĐ, phẩm chất, năng lực và "
+            "chính sách tạo đề bằng dữ liệu có phiên bản."
+        )
     st.info(
         "YCCĐ xác định chuẩn cần đánh giá; SGK và PPCT xác định nội dung "
         "đã dạy. Phẩm chất hoặc năng lực số chỉ được ghi nhận khi có "

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_header
+
 
 ASSESSMENT_PRIMARY_DESTINATIONS = (
     ("Ngân hàng câu hỏi", "AI xây dựng ngân hàng câu hỏi", "Tra cứu, lọc trạng thái và quản lý câu hỏi đã lưu."),
@@ -15,6 +17,7 @@ ASSESSMENT_PRIMARY_DESTINATIONS = (
 
 ASSESSMENT_EXPERIMENTAL_DESTINATIONS = (
     ("Xưởng câu hỏi", "Xưởng câu hỏi", "Ngân hàng dùng chung để tạo, chỉnh sửa và gửi câu hỏi đi duyệt."),
+    ("Lớp học ôn tập", "Lớp học ôn tập", "Dùng câu hỏi đã duyệt để chuẩn bị buổi ôn tập và trình chiếu trên lớp."),
     ("Xem trước cấu hình 6–9", "Tạo đề kiểm tra Toán 6–9", "Thử nghiệm: đọc dữ liệu và xem trước, chưa lưu CSDL."),
     ("Demo Toán 6", "Tạo đề kiểm tra Toán 6", "Demo: không dùng để phát hành đề chính thức."),
 )
@@ -41,12 +44,20 @@ def open_assessment_destination(st, *, label: str, target: str, navigate) -> Non
 
 def render_assessment_workspace_hub(st, *, navigate) -> None:
     """Render one entry point while preserving the existing page dispatcher."""
-    st.title("Đề kiểm tra")
-    st.caption("Từ câu hỏi đến đề kiểm tra: chọn công việc bạn muốn thực hiện.")
+    render_assessment_workflow_header(
+        st,
+        current_step="home",
+        title="Không gian đề kiểm tra",
+        description=(
+            "Quản lý câu hỏi, chuẩn bị ma trận, tạo đề và tìm lại các phiên bản "
+            "trong cùng một quy trình."
+        ),
+        navigate=navigate,
+    )
 
     sections = (
         ("1 · Câu hỏi", ASSESSMENT_PRIMARY_DESTINATIONS[:2]),
-        ("2 · Thiết kế đề", ASSESSMENT_PRIMARY_DESTINATIONS[2:4]),
+        ("2 · Thiết lập và ma trận", ASSESSMENT_PRIMARY_DESTINATIONS[2:4]),
         ("3 · Tạo, lưu và xuất đề", ASSESSMENT_PRIMARY_DESTINATIONS[4:]),
     )
     for heading, destinations in sections:
@@ -55,15 +66,25 @@ def render_assessment_workspace_hub(st, *, navigate) -> None:
         for column, (label, target, description) in zip(columns, destinations):
             with column:
                 with st.container(border=True):
-                    st.markdown("**" + label + "**")
+                    st.markdown("#### " + label)
                     st.caption(description)
                     if st.button("Mở " + label, key="assessment_hub_" + label,
                                  use_container_width=True):
                         open_assessment_destination(st, label=label, target=target,
                                                     navigate=navigate)
 
-    with st.expander("Công cụ bổ sung và demo", expanded=False):
+    st.subheader("Sử dụng câu hỏi đã duyệt")
+    with st.container(border=True):
+        st.markdown("#### Lớp học ôn tập")
+        st.caption("Chọn câu hỏi đã duyệt trong ngân hàng để chuẩn bị buổi ôn tập và trình chiếu trên lớp.")
+        if st.button("Chuẩn bị buổi ôn tập", key="assessment_hub_classroom", use_container_width=True):
+            navigate("Lớp học ôn tập")
+            st.rerun()
+
+    with st.expander("Công cụ thử nghiệm", expanded=False):
         for label, target, description in ASSESSMENT_EXPERIMENTAL_DESTINATIONS:
+            if target in {"Xưởng câu hỏi", "Lớp học ôn tập"}:
+                continue  # Both workflows already have a single primary entry.
             st.caption(label + " · " + description)
             if st.button("Mở " + label, key="assessment_hub_experimental_" + target):
                 navigate(target)
