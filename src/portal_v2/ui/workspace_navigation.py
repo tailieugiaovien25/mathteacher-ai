@@ -97,22 +97,15 @@ _ADMIN_GROUPS = {
     "ai_runtime_center": "Vận hành",
     "ai_autonomous_center": "Vận hành",
     "chief_engineer_agent": "Vận hành",
-    "math_question_reviews": "Nội dung & duyệt",
 }
 
 
 def admin_routes() -> tuple[WorkspaceRoute, ...]:
-    """Adapt the canonical admin IDs plus the legacy question review page."""
+    """Adapt canonical administrator pages into workspace routes."""
     pages = admin_portal_pages()
     routes = tuple(
         WorkspaceRoute(page.page_id, page.label, "admin", _ADMIN_GROUPS[page.page_id])
         for page in pages
-    )
-    routes += (
-        WorkspaceRoute(
-            "math_question_reviews", "Duyệt câu hỏi môn Toán", "admin",
-            _ADMIN_GROUPS["math_question_reviews"],
-        ),
     )
     if {route.route_id for route in routes} != set(_ADMIN_GROUPS):
         raise RuntimeError("admin route groups do not match the canonical pages")
