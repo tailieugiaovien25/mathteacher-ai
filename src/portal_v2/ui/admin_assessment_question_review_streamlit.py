@@ -217,34 +217,4 @@ def _render_grade(
 def render_admin_assessment_question_review(
     st: Any, *, client: Any, reviewer_user_id: str
 ) -> None:
-    st.subheader("Duyệt câu hỏi môn Toán")
-    st.caption(
-        "Chọn từng câu, một nhóm hoặc tất cả câu đang hiển thị; "
-        "mọi quyết định vẫn đi qua bảng review và trigger governance hiện hành."
-    )
-    if client is None:
-        st.warning("Chưa kết nối dữ liệu câu hỏi.")
-        return
-
-    try:
-        catalog = SupabaseAssessmentExamSettingsCatalog(
-            client=client, user_id=reviewer_user_id
-        )
-        if not catalog.is_admin():
-            st.error("Chỉ tài khoản quản trị mới được duyệt câu hỏi.")
-            return
-        questions = _pending_questions(client)
-    except Exception as error:
-        st.error(f"Không tải được hàng đợi câu hỏi: {error}")
-        return
-
-    tabs = st.tabs([f"Câu hỏi Toán {grade}" for grade in GRADES])
-    for tab, grade in zip(tabs, GRADES):
-        with tab:
-            _render_grade(
-                st,
-                client=client,
-                reviewer_user_id=reviewer_user_id,
-                questions=questions,
-                grade=grade,
-            )
+    st.info("Câu hỏi trong ngân hàng được sử dụng trực tiếp; không có hàng đợi phê duyệt.")
