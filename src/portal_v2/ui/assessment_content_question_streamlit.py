@@ -492,7 +492,12 @@ def _render_saved_content_library(*, st: Any, client: Any, versions: list[dict],
     page_rows = visible[(page - 1) * page_size:page * page_size]
     for index, version in enumerate(page_rows, start=1 + (page - 1) * page_size):
         with st.container(border=True):
-            st.markdown('<span class="qb-pill approved">Trong ngân hàng</span>'
+            bank_state = (
+                "Đang sử dụng" if version.get("is_current") and version.get("lifecycle_status") == "ACTIVE"
+                else "Đã lưu trữ" if version.get("is_current")
+                else "Phiên bản lịch sử"
+            )
+            st.markdown('<span class="qb-pill">' + escape(bank_state) + '</span>'
                         '<span class="qb-pill">Câu ' + str(index) + '</span>', unsafe_allow_html=True)
             st.markdown('<p class="qb-metadata">' + escape(str(version.get("question_code", "")))
                         + ' · ' + escape(_question_type_label(version.get("question_type_code", "")))
