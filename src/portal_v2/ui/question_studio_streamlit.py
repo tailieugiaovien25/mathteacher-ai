@@ -14,15 +14,9 @@ QUESTION_TYPES = (
     "SHORT_RESPONSE",
     "ESSAY",
 )
-EDITABLE_STATUSES = {"DRAFT", "AI_PROPOSED", "REVISION_REQUIRED"}
-_STATUS_LABELS = {
-    "DRAFT": "Bản nháp",
-    "AI_PROPOSED": "Bản nháp AI",
-    "PENDING_REVIEW": "Chờ duyệt",
-    "REVISION_REQUIRED": "Cần chỉnh sửa",
-    "APPROVED": "Đã duyệt",
-    "REJECTED": "Không duyệt",
-    "RETIRED": "Ngừng sử dụng",
+EDITABLE_STATUSES = {
+    "DRAFT", "AI_PROPOSED", "PENDING_REVIEW", "REVISION_REQUIRED",
+    "APPROVED", "REJECTED", "RETIRED", "APPROVED_SOURCE", "REJECTED_SOURCE",
 }
 _QUESTION_TYPE_LABELS = {
     "MULTIPLE_CHOICE": "Trắc nghiệm 4 lựa chọn",
@@ -545,18 +539,14 @@ def _render_editor(
     key = f"qst_editor_{token}"
     status = str(working.get("source_status") or "NEW")
 
-    if status in {"APPROVED_SOURCE", "REJECTED_SOURCE"}:
-        st.info(
-            "Bạn đang tạo phiên bản mới từ câu đã khóa. Phiên bản trước được giữ nguyên."
-        )
-    elif status in EDITABLE_STATUSES:
-        st.info(f"Đang chỉnh sửa { _STATUS_LABELS.get(status, status) }. Lưu sẽ ghi vào phiên bản nháp hiện tại.")
+    if status in EDITABLE_STATUSES:
+        st.info("Đang chỉnh sửa câu trong ngân hàng. Bấm Lưu để thay nội dung hiện hành.")
         if working.get("reactivates_archived_item"):
             st.warning(
                 "Câu này đang lưu trữ. Khi lưu thay đổi, câu sẽ được kích hoạt lại trong ngân hàng."
             )
     else:
-        st.caption("Câu mới · lưu sẽ tạo bản nháp trong ngân hàng.")
+        st.caption("Câu mới · bấm Lưu để thêm trực tiếp vào ngân hàng.")
 
     left, right = st.columns([1, 2])
 
@@ -883,21 +873,14 @@ def _render_editor(
         st.warning(issue)
     source_status = str(updated.get("source_status") or "NEW")
     if source_status in EDITABLE_STATUSES:
-        if updated.get("reactivates_archived_item"):
-            save_label = "Lưu thay đổi và kích hoạt lại"
-            success_message = "Đã cập nhật và kích hoạt lại câu hỏi trong ngân hàng."
-        else:
-            save_label = "Lưu thay đổi"
-            success_message = "Đã cập nhật bản nháp trong ngân hàng câu hỏi."
-    elif source_status in {"APPROVED_SOURCE", "REJECTED_SOURCE"}:
-        save_label = "Tạo phiên bản sửa"
-        success_message = "Đã tạo phiên bản sửa mới; bản trước được giữ nguyên."
+        save_label = "Lưu thay đổi và kích hoạt lại" if updated.get("reactivates_archived_item") else "Lưu thay đổi"
+        success_message = "Đã cập nhật và kích hoạt lại câu hỏi trong ngân hàng." if updated.get("reactivates_archived_item") else "Đã thay nội dung câu hỏi hiện hành trong ngân hàng."
     elif updated.get("origin_type") == "AI":
         save_label = "Lưu câu AI vào ngân hàng"
         success_message = "Đã lưu câu hỏi AI vào ngân hàng."
     else:
-        save_label = "Lưu bản nháp vào ngân hàng"
-        success_message = "Đã lưu bản nháp vào ngân hàng câu hỏi."
+        save_label = "Lưu câu hỏi"
+        success_message = "Đã lưu câu hỏi vào ngân hàng."
 
     if st.button(
         save_label,
@@ -1000,15 +983,14 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
             current_step="questions",
             title="Ngân hàng câu hỏi",
             description=(
-                "Tạo câu thủ công hoặc bằng AI, chỉnh sửa bản nháp, gửi duyệt "
-                "và theo dõi trạng thái tại một nơi."
+                "Tạo câu thủ công hoặc bằng AI, chỉnh sửa và lưu trực tiếp "
+                "trong ngân hàng câu hỏi."
             ),
             navigate=navigate,
         )
     else:
         st.title("📚 Ngân hàng câu hỏi")
-        st.caption("Tạo câu thủ công hoặc bằng AI, chỉnh sửa bản nháp, gửi duyệt và theo dõi trạng thái tại một nơi.")
-    st.info("Câu đã duyệt luôn được giữ nguyên. Khi sửa câu đã duyệt, hệ thống tạo phiên bản mới để gửi duyệt lại.")
+        st.caption("Tạo câu thủ công hoặc bằng AI, chỉnh sửa và lưu trực tiếp trong ngân hàng câu hỏi.")
     if navigate is not None and st.button("✨ Tạo câu theo nội dung SGK bằng AI", key="qst_open_content_ai"):
         st.session_state["qst_open_ai_content"] = True
         st.session_state["content_ai_workspace_view"] = "Soạn câu hỏi mới"
@@ -1031,16 +1013,14 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
 
     current_versions = [row for row in versions if int(row.get("version_number") or 0) ==
                         int((row.get("item") or {}).get("current_version_number") or 0)]
-    counts: dict[str, int] = {}
-    for row in current_versions:
-        status = str(row.get("review_status") or "UNKNOWN")
-        counts[status] = counts.get(status, 0) + 1
-
-    metrics = st.columns(4)
-    metrics[0].metric("Câu hiện tại", len(current_versions))
-    metrics[1].metric("Bản nháp", counts.get("DRAFT", 0) + counts.get("AI_PROPOSED", 0))
-    metrics[2].metric("Chờ duyệt", counts.get("PENDING_REVIEW", 0))
-    metrics[3].metric("Đã duyệt", counts.get("APPROVED", 0))
+    active_count = sum(
+        str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
+        for row in current_versions
+    )
+    metrics = st.columns(3)
+    metrics[0].metric("Tổng số câu", len(current_versions))
+    metrics[1].metric("Đang sử dụng", active_count)
+    metrics[2].metric("Đã lưu trữ", len(current_versions) - active_count)
 
     editor_open = bool(st.session_state.get("qst_editor_open"))
     if requested_mode == "Soạn & chỉnh sửa":
@@ -1051,7 +1031,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
         editor_tab, bank_tab, preview_tab = st.tabs(
             ["✍️ Soạn & chỉnh sửa", "📖 Ngân hàng", "👁️ Xem trước"]
         )
-        st.info("Bắt đầu nhập câu mới hoặc mở câu nháp để chỉnh sửa ngay tại đây.")
+        st.info("Bắt đầu nhập câu mới hoặc chọn câu trong ngân hàng để chỉnh sửa.")
     else:
         bank_tab, editor_tab, preview_tab = st.tabs(
             ["📖 Ngân hàng", "✍️ Soạn & chỉnh sửa", "👁️ Xem trước"]
@@ -1066,24 +1046,11 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                 "Bạn có thể tạo bản nháp làm việc mới."
             )
         else:
-            f1, f2, f3, f4 = st.columns(4)
+            f1, f2, f3 = st.columns(3)
             grade_filter = f1.selectbox(
                 "Lọc lớp",
                 ("Tất cả", 6, 7, 8, 9),
                 key="qst_r2b_filter_grade",
-            )
-            statuses = sorted(
-                {
-                    str(row.get("review_status") or "")
-                    for row in bank_rows
-                    if str(row.get("review_status") or "")
-                }
-            )
-            status_filter = f2.selectbox(
-                "Lọc trạng thái",
-                ["Tất cả", *statuses],
-                format_func=lambda value: "Tất cả" if value == "Tất cả" else _STATUS_LABELS.get(value, value),
-                key="qst_r2b_filter_status",
             )
             types = sorted(
                 {
@@ -1092,7 +1059,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                     if str(row.get("question_type_code") or "")
                 }
             )
-            type_filter = f3.selectbox(
+            type_filter = f2.selectbox(
                 "Lọc dạng",
                 ["Tất cả", *types],
                 format_func=lambda value: "Tất cả" if value == "Tất cả" else _QUESTION_TYPE_LABELS.get(value, value),
@@ -1105,7 +1072,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                     if str(row.get("cognitive_level_code") or "")
                 }
             )
-            cognitive_filter = f4.selectbox(
+            cognitive_filter = f3.selectbox(
                 "Lọc mức độ",
                 ["Tất cả", *cognitive_levels],
                 format_func=lambda value: (
@@ -1130,11 +1097,6 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                 if (
                     grade_filter != "Tất cả"
                     and int(item.get("grade_level") or 0) != int(grade_filter)
-                ):
-                    continue
-                if (
-                    status_filter != "Tất cả"
-                    and str(row.get("review_status")) != status_filter
                 ):
                     continue
                 if (
@@ -1172,9 +1134,6 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                     "Mã câu": (row.get("item") or {}).get("question_code"),
                     "Lớp": (row.get("item") or {}).get("grade_level"),
                     "Phiên bản": row.get("version_number"),
-                    "Trạng thái": _STATUS_LABELS.get(
-                        str(row.get("review_status") or ""), row.get("review_status")
-                    ),
                     "Vòng đời": (
                         "Đang sử dụng"
                         if str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
@@ -1208,7 +1167,6 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                     format_func=lambda version_id: (
                         f"{(lookup[version_id].get('item') or {}).get('question_code', '')}"
                         f" · v{lookup[version_id].get('version_number')}"
-                        f" · {_STATUS_LABELS.get(str(lookup[version_id].get('review_status') or ''), lookup[version_id].get('review_status'))}"
                         f" · {'Đang sử dụng' if str((lookup[version_id].get('item') or {}).get('lifecycle_status') or '') == 'ACTIVE' else 'Đã lưu trữ'}"
                         f" · {str(lookup[version_id].get('prompt_text') or '')[:85]}"
                     ),
@@ -1223,19 +1181,18 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
 
                 st.markdown("#### Nội dung")
                 st.markdown(str(row.get("prompt_text") or ""))
-                status = str(row.get("review_status") or "")
                 lifecycle_label = (
                     "Đang sử dụng" if str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
                     else "Đã lưu trữ"
                 )
-                st.caption(f"{_STATUS_LABELS.get(status, status)} · Lớp {(row.get('item') or {}).get('grade_level')} · v{row.get('version_number')} · {lifecycle_label}")
+                st.caption(f"Lớp {(row.get('item') or {}).get('grade_level')} · v{row.get('version_number')} · {lifecycle_label}")
                 action = st.columns(3)[0]
                 is_current_version = int(row.get("version_number") or 0) == int(
                     (row.get("item") or {}).get("current_version_number") or 0
                 )
                 item_is_active = str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
 
-                if status in EDITABLE_STATUSES and is_current_version:
+                if is_current_version:
                     if action.button(
                         "✏️ Chỉnh sửa câu hỏi" if item_is_active else "♻️ Khôi phục và chỉnh sửa",
                         use_container_width=True,
@@ -1247,38 +1204,13 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                         st.session_state["qst_editor_open"] = True
                         st.session_state["qst_requested_mode"] = "Soạn & chỉnh sửa"
                         st.rerun()
-                elif status in {"APPROVED", "REJECTED"} and is_current_version and item_is_active:
-                    if action.button(
-                        "♻️ Tạo phiên bản sửa từ câu này",
-                        use_container_width=True,
-                        key=f"qst_r2b_revision_{selected}",
-                    ):
-                        st.session_state[WORKING_KEY] = _working_from_version(
-                            row, detail, as_revision=True
-                        )
-                        st.session_state["qst_editor_open"] = True
-                        st.session_state["qst_requested_mode"] = "Soạn & chỉnh sửa"
-                        st.rerun()
                 else:
                     action.button(
-                        "🔒 Câu đã lưu trữ" if not item_is_active else
-                        "🔒 Chỉ xem bản lịch sử" if not is_current_version or status in {"APPROVED", "REJECTED"} else "🔒 Chỉ xem",
+                        "🔒 Chỉ xem bản lịch sử",
                         disabled=True,
                         use_container_width=True,
                         key=f"qst_r2b_readonly_{selected}",
                     )
-
-                if status in EDITABLE_STATUSES and is_current_version and item_is_active:
-                    review_col = st.columns(3)[1]
-                    if review_col.button("Gửi duyệt", key=f"qst_submit_{selected}", use_container_width=True):
-                        try:
-                            client.rpc("submit_assessment_question_for_review", {
-                                "target_question_version_id": selected,
-                            }).execute()
-                            st.success("Đã gửi câu hỏi đi duyệt.")
-                            st.rerun()
-                        except Exception as exc:
-                            st.error(f"Chưa thể gửi duyệt: {exc}. Kiểm tra đáp án, lời giải, YCCĐ và năng lực chính.")
 
                 with st.expander(
                     "Chi tiết đáp án / lời giải / liên kết",

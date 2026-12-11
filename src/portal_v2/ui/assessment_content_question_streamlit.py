@@ -300,19 +300,26 @@ def _gemini_read_section_page(*, api_key: str, pdf_bytes: bytes, page_number: in
 def _load_owned_content_versions(client: Any, user_id: str, grade: int) -> tuple[list[dict], bool]:
     """Read only questions owned by this account; each saved question has a version."""
     items = _rows(client.table("assessment_question_items")
-                  .select("question_id,question_code,grade_level")
+                  .select("question_id,question_code,grade_level,current_version_number,lifecycle_status")
                   .eq("owner_user_id", user_id).eq("grade_level", grade)
                   .like("question_code", "CONTENT-AI-%").limit(501))
     if not items:
         return [], False
     capped = len(items) > 500
     items = items[:500]
-    item_codes = {str(item["question_id"]): str(item.get("question_code", "")) for item in items}
+    item_by_id = {str(item["question_id"]): item for item in items}
     versions = _rows(client.table("assessment_question_versions")
-                     .select("question_version_id,question_id,version_number,prompt_text,review_status,question_type_code,cognitive_level_code,default_score,metadata")
-                     .in_("question_id", list(item_codes)).limit(1000))
+                     .select("question_version_id,question_id,version_number,prompt_text,stimulus_text,instruction_text,question_type_code,cognitive_level_code,default_score,estimated_minutes,origin_type,metadata")
+                     .in_("question_id", list(item_by_id)).limit(1000))
     for version in versions:
-        version["question_code"] = item_codes.get(str(version.get("question_id")), "")
+        item = item_by_id.get(str(version.get("question_id")), {})
+        version.update({
+            "question_code": str(item.get("question_code") or ""),
+            "grade_level": int(item.get("grade_level") or grade),
+            "current_version_number": int(item.get("current_version_number") or 0),
+            "lifecycle_status": str(item.get("lifecycle_status") or ""),
+            "is_current": int(version.get("version_number") or 0) == int(item.get("current_version_number") or 0),
+        })
     return versions, capped or len(versions) >= 1000
 
 
@@ -334,17 +341,6 @@ def _brief_math_text(value: str, length: int = 90) -> str:
     result = result.replace(r"\in", "∈").replace(r"\neq", "≠")
     result = result.replace("$", "").replace("\n", " ")
     return result if len(result) <= length else result[:length - 1] + "…"
-
-
-def _question_status_label(value: str) -> str:
-    return {"DRAFT": "Bản nháp", "AI_PROPOSED": "Bản nháp AI", "PENDING_REVIEW": "Chờ duyệt",
-            "APPROVED": "Đã duyệt", "REVISION_REQUIRED": "Cần sửa",
-            "REJECTED": "Không duyệt"}.get(value, str(value or "Chưa rõ"))
-
-
-def _question_status_class(value: str) -> str:
-    return {"APPROVED": "approved", "PENDING_REVIEW": "pending",
-            "REVISION_REQUIRED": "revision", "REJECTED": "rejected"}.get(value, "draft")
 
 
 def _load_question_detail(client: Any, version_id: str) -> dict[str, list[dict]]:
@@ -469,10 +465,7 @@ def _render_saved_content_library(*, st: Any, client: Any, versions: list[dict],
     st.markdown('<p class="qb-metadata">' + escape(selected_folder) + '</p>',
                 unsafe_allow_html=True)
     in_folder = folders[selected_folder]
-    filter_labels = ["Tất cả"] + sorted({_question_status_label(v.get("review_status")) for v in in_folder})
-    status_filter = _field(st, st.selectbox, "Lọc theo trạng thái", filter_labels, key="content_ai_library_status")
-    visible = [v for v in in_folder if status_filter == "Tất cả" or
-               _question_status_label(v.get("review_status")) == status_filter]
+    visible = list(in_folder)
     types = ["Tất cả"] + sorted({str(v.get("question_type_code")) for v in visible})
     type_filter = _field(st, st.selectbox, "Dạng câu hỏi", types,
                          key="content_ai_library_type", format_func=_question_type_label)
@@ -489,7 +482,7 @@ def _render_saved_content_library(*, st: Any, client: Any, versions: list[dict],
                    or search in str(v.get("question_code", "")).casefold()]
     st.caption(f"Có {len(visible)} câu phù hợp · Tổng số câu Toán {grade}: {len(versions)}")
     if not visible:
-        st.info("Không có câu hỏi ở trạng thái đã chọn.")
+        st.info("Không có câu hỏi phù hợp với nội dung đã chọn.")
         return
     _show_section(st, "2", "Danh sách câu hỏi")
     page_size = 8
@@ -499,8 +492,12 @@ def _render_saved_content_library(*, st: Any, client: Any, versions: list[dict],
     page_rows = visible[(page - 1) * page_size:page * page_size]
     for index, version in enumerate(page_rows, start=1 + (page - 1) * page_size):
         with st.container(border=True):
-            st.markdown('<span class="qb-pill ' + _question_status_class(version.get("review_status")) + '">'
-                        + escape(_question_status_label(version.get("review_status"))) + '</span>'
+            bank_state = (
+                "Đang sử dụng" if version.get("is_current") and version.get("lifecycle_status") == "ACTIVE"
+                else "Đã lưu trữ" if version.get("is_current")
+                else "Phiên bản lịch sử"
+            )
+            st.markdown('<span class="qb-pill">' + escape(bank_state) + '</span>'
                         '<span class="qb-pill">Câu ' + str(index) + '</span>', unsafe_allow_html=True)
             st.markdown('<p class="qb-metadata">' + escape(str(version.get("question_code", "")))
                         + ' · ' + escape(_question_type_label(version.get("question_type_code", "")))
@@ -533,20 +530,13 @@ def _render_selected_question_detail(st: Any, client: Any, version: dict) -> Non
         st.error(f"Không đọc được phương án, đáp án và lời giải: {exc}")
         return
     _show_question_detail(st, detail, str(version.get("question_type_code", "")))
-    if version.get("review_status") in ("DRAFT", "AI_PROPOSED", "REVISION_REQUIRED"):
+    if version.get("is_current") and version.get("lifecycle_status") == "ACTIVE":
         _render_edit_content_question(st, client, version, detail)
-    st.caption("Câu đã duyệt được giữ nguyên để bảo toàn đề kiểm tra đã sử dụng câu này."
-               if version.get("review_status") == "APPROVED" else
-               "Sửa nội dung cần tạo bản nháp mới và gửi duyệt lại; không chỉnh trực tiếp bản đã lưu.")
-    if version.get("review_status") in ("AI_PROPOSED", "REVISION_REQUIRED"):
-        if st.button("Gửi câu này đi duyệt", key="content_submit_" + str(version["question_version_id"])):
-            try:
-                client.rpc("submit_assessment_question_for_review", {
-                    "target_question_version_id": version["question_version_id"]}).execute()
-                st.success("Đã gửi câu hỏi đi duyệt.")
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Không gửi duyệt được: {exc}")
+        st.caption("Bấm Lưu thay đổi để cập nhật trực tiếp câu hiện hành trong ngân hàng.")
+    elif version.get("is_current"):
+        st.caption("Câu đang lưu trữ. Mở câu trong Ngân hàng câu hỏi để khôi phục rồi chỉnh sửa.")
+    else:
+        st.caption("Đây là phiên bản lịch sử; chỉ phiên bản hiện hành có thể chỉnh sửa.")
 
 
 def _candidate_from_saved_question(version: dict, detail: dict[str, list[dict]]) -> dict:
@@ -556,6 +546,8 @@ def _candidate_from_saved_question(version: dict, detail: dict[str, list[dict]])
                           (detail["solutions"] or [{}])[0])
     return {
         "prompt_text": str(version.get("prompt_text") or ""),
+        "stimulus_text": str(version.get("stimulus_text") or ""),
+        "instruction_text": str(version.get("instruction_text") or ""),
         "answer": str(first_answer.get("exact_answer_text") or ""),
         "solution": str(first_solution.get("solution_text") or ""),
         "options": [{"text": row["option_text"], "is_correct": row["is_correct"]}
@@ -570,6 +562,7 @@ def _candidate_from_saved_question(version: dict, detail: dict[str, list[dict]])
 def _render_edit_content_question(st: Any, client: Any, version: dict,
                                   detail: dict[str, list[dict]]) -> None:
     version_id = str(version["question_version_id"])
+    metadata = dict(version.get("metadata") or {})
     if not st.button("Chỉnh sửa câu hỏi", key="content_edit_open_" + version_id):
         if st.session_state.get("content_edit_version") != version_id:
             return
@@ -583,17 +576,33 @@ def _render_edit_content_question(st: Any, client: Any, version: dict,
     for issue in issues:
         st.warning(issue)
     checked = st.checkbox("Tôi đã kiểm tra bản sửa và đáp án", key="content_edit_checked_" + version_id)
-    if st.button("Lưu bản sửa", key="content_edit_save_" + version_id,
+    if st.button("Lưu thay đổi", key="content_edit_save_" + version_id,
                  disabled=bool(issues) or not checked):
         try:
-            client.rpc("edit_owned_assessment_question_draft", {
-                "target_question_version_id": version_id, "target_candidate": revised,
+            origin_type = str(version.get("origin_type") or "AI")
+            requirements = metadata.get("requirement_codes") if isinstance(metadata.get("requirement_codes"), list) else []
+            competencies = metadata.get("competency_codes") if isinstance(metadata.get("competency_codes"), list) else []
+            client.rpc("save_assessment_question_draft", {
+                "target_question_id": version.get("question_id"),
+                "target_source_version_id": version_id,
+                "target_candidate": revised,
+                "target_grade_level": int(version.get("grade_level") or 6),
+                "target_question_type_code": str(version.get("question_type_code") or "MULTIPLE_CHOICE"),
+                "target_cognitive_level_code": str(version.get("cognitive_level_code") or "KNOW"),
+                "target_score": float(version.get("default_score") or 1),
+                "target_estimated_minutes": float(version.get("estimated_minutes") or 1),
+                "target_question_code": str(version.get("question_code") or ""),
+                "target_primary_requirement_code": requirements[0] if requirements else None,
+                "target_primary_competency_code": competencies[0] if competencies else None,
+                "target_origin_type": origin_type,
+                "target_initial_status": "AI_PROPOSED" if origin_type == "AI" else "DRAFT",
+                "target_metadata": metadata,
             }).execute()
             st.session_state.pop("content_edit_version", None)
-            st.success("Đã lưu bản sửa. Kiểm tra lại trước khi gửi duyệt.")
+            st.success("Đã cập nhật câu hỏi trong ngân hàng.")
             st.rerun()
         except Exception as exc:
-            st.error(f"Không lưu được bản sửa: {exc}")
+            st.error(f"Không lưu được câu hỏi: {exc}")
 
 
 def render_content_question_authoring(*, st: Any, client: Any, user_id: str, navigate=None) -> None:
@@ -889,7 +898,7 @@ def render_content_question_authoring(*, st: Any, client: Any, user_id: str, nav
                              approaches, key="content_ai_approach")
     st.caption("Chọn kiểu cụ thể hoặc để hệ thống luân phiên; câu vẫn phải đúng kiến thức nguồn và mức độ nhận thức.")
     _show_section(st, "3", "Soạn và kiểm tra")
-    st.caption("AI chỉ tạo bản nháp. Giáo viên kiểm tra nội dung, đáp án và công thức trước khi lưu, sau đó gửi duyệt trong ngân hàng.")
+    st.caption("AI đề xuất câu hỏi. Giáo viên kiểm tra nội dung, đáp án và công thức trước khi lưu trực tiếp vào ngân hàng.")
     existing_prompts = [str(v.get("prompt_text", "")) for v in saved_versions]
     context = {
         "grade_level": grade, "textbook_title": book["title"],
@@ -972,7 +981,7 @@ def render_content_question_authoring(*, st: Any, client: Any, user_id: str, nav
         "Tôi đã đối chiếu nội dung với nguồn SGK, đáp án và lời giải",
         key="content_ai_confirm_" + scope_hash,
     )
-    st.caption("Câu AI sẽ được lưu ở trạng thái Bản nháp AI. Gắn YCCĐ và năng lực chính rồi gửi duyệt từ ngân hàng.")
+    st.caption("Câu AI sẽ được lưu trực tiếp trong ngân hàng. Hãy gắn YCCĐ và năng lực chính trước khi lưu.")
     try:
         bank_versions = _load_versions(client, user_id)
     except Exception as exc:
@@ -1007,5 +1016,5 @@ def render_content_question_authoring(*, st: Any, client: Any, user_id: str, nav
     ):
         st.session_state.pop(candidate_key, None)
         st.session_state.pop(editor_state, None)
-        st.success("Câu đã được lưu vào ngân hàng ở trạng thái Bản nháp AI.")
+        st.success("Đã lưu câu hỏi vào ngân hàng.")
         st.rerun()

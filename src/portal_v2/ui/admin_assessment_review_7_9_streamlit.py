@@ -53,61 +53,7 @@ def _question_details(st: Any, client: Any, version_id: str) -> None:
 
 
 def render_question_queue(st: Any, *, client: Any, reviewer_user_id: str) -> None:
-    st.markdown("### Câu hỏi đang chờ duyệt")
-    grade = st.selectbox("Lớp của câu hỏi", (7, 8, 9), key="admin_queue_question_grade")
-    try:
-        rows = _queue(client, "assessment_question_versions", "assessment_question_items",
-                      grade, "question_version_id,question_type_code,cognitive_level_code,"
-                      "prompt_text,default_score,created_at", "review_status")
-    except Exception as exc:
-        st.error(f"Không đọc được câu hỏi lớp {grade}: {exc}")
-        return
-    if not rows:
-        st.info(f"Không có câu hỏi Toán {grade} ở trạng thái chờ duyệt mà tài khoản này nhìn thấy.")
-        return
-    if len(rows) > 200:
-        st.warning("Có hơn 200 câu chờ duyệt. Đang hiển thị 200 câu mới nhất.")
-    visible = rows[:200]
-    st.caption(f"{len(visible)} câu hỏi đang hiển thị · PENDING_REVIEW · Lớp {grade}")
-    choices = {str(row["question_version_id"]): row for row in visible}
-    selected = st.selectbox("Chọn câu hỏi để kiểm tra", list(choices),
-                            format_func=lambda key: (
-                                f"{_parent(choices[key].get('assessment_question_items')).get('question_code', '')}"
-                                f" · {str(choices[key].get('prompt_text', ''))[:95]}"),
-                            key=f"admin_queue_question_{grade}")
-    row = choices[selected]
-    parent = _parent(row.get("assessment_question_items"))
-    st.write({"Mã câu": parent.get("question_code"), "Lớp": grade,
-              "Dạng": row.get("question_type_code"), "Mức độ": row.get("cognitive_level_code"),
-              "Điểm": row.get("default_score"), "Chủ sở hữu": parent.get("owner_user_id")})
-    st.markdown("**Nội dung câu hỏi**")
-    st.markdown(str(row.get("prompt_text") or ""))
-    try:
-        _question_details(st, client, selected)
-    except Exception as exc:
-        st.error(f"Chưa đọc đủ đáp án và liên kết; không thể duyệt: {exc}")
-        return
-    if str(parent.get("owner_user_id")) == reviewer_user_id:
-        st.warning("Câu hỏi thuộc chính tài khoản này. Cần ADMIN khác để duyệt.")
-        return
-    decision, note = _choice(st, f"review_question_{selected}", "Quyết định về câu hỏi")
-    checked = st.checkbox("Đã kiểm tra nội dung, đáp án, lời giải và thang điểm",
-                          key=f"review_question_{selected}_checked")
-    if st.button("Ghi quyết định duyệt câu hỏi", type="primary",
-                 disabled=not (checked and decision and (note or decision == "APPROVED")),
-                 key=f"review_question_{selected}_submit"):
-        try:
-            client.table("assessment_question_reviews").insert({
-                "question_version_id": selected, "reviewer_user_id": reviewer_user_id,
-                "decision": decision, "review_note": note,
-                "checklist": {"question_content_checked": True,
-                              "answer_and_scoring_checked": True},
-            }).execute()
-        except Exception as exc:
-            st.error(f"Không thể ghi quyết định: {exc}")
-        else:
-            st.success("Đã ghi quyết định duyệt câu hỏi.")
-            st.rerun()
+    st.info("Câu hỏi trong ngân hàng được sử dụng trực tiếp; không cần gửi duyệt.")
 
 
 def render_exam_queue(st: Any, *, client: Any, reviewer_user_id: str) -> None:

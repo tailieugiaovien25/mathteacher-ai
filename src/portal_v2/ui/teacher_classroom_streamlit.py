@@ -1,4 +1,4 @@
-"""Teacher-controlled classroom review using approved question versions only."""
+"""Teacher-controlled classroom tools using questions from the bank."""
 from __future__ import annotations
 
 from typing import Any
@@ -52,13 +52,11 @@ def _question_bank(client: Any, user_id: str) -> list[dict]:
     by_id = {str(item["question_id"]): item for item in items}
     versions = _rows(_execute_classroom_read(
         client.table("assessment_question_versions")
-        .select("question_id,question_version_id,prompt_text,question_type_code,cognitive_level_code,version_number,locked_at")
-        .eq("review_status", "APPROVED")
+        .select("question_id,question_version_id,prompt_text,question_type_code,cognitive_level_code,version_number")
         .in_("question_id", list(by_id)).limit(1000)
     ))
     current = [{**version, "item": by_id[str(version["question_id"])]}
                for version in versions if str(version["question_id"]) in by_id
-               and version.get("locked_at")
                and version.get("version_number") == by_id[str(version["question_id"])].get("current_version_number")
                and by_id[str(version["question_id"])].get("lifecycle_status") == "ACTIVE"]
     if not current:
@@ -252,7 +250,7 @@ def _textbook_math_html(value: Any) -> str:
 
 
 def _offline_slide(row: dict, detail: dict, index: int) -> str:
-    """Render approved question data; answer content stays hidden until reveal."""
+    """Render question data; answer content stays hidden until reveal."""
     def block(value: Any) -> str:
         return escape(str(value or ""), quote=True)
 
@@ -813,7 +811,7 @@ div.st-key-classroom_create_button button:disabled p{color:#233e5b!important}
 div.st-key-classroom_question{border-width:2px;border-radius:23px;box-shadow:0 8px 0 #bdd5e5,0 24px 36px #06284b22}
 div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-serif}
 </style><div class="classroom-hero"><div class="classroom-kicker">MATHTEACHER AI · KHÔNG GIAN DẠY HỌC</div>
-<h2>Lớp học ôn tập</h2><p>Chọn câu hỏi đã duyệt, trình chiếu trên lớp và mang theo bản dùng khi mất mạng.</p></div>""", unsafe_allow_html=True)
+<h2>Lớp học ôn tập</h2><p>Chọn câu hỏi trong ngân hàng, trình chiếu trên lớp và mang theo bản dùng khi mất mạng.</p></div>""", unsafe_allow_html=True)
     try:
         bank = _question_bank(client, user_id)
         sessions = _rows(_execute_classroom_read(
@@ -833,7 +831,7 @@ div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-
             st.error(f"Không tải được lớp học. Kiểm tra migration lớp học và quyền truy cập: {exc}")
         return
     if not bank:
-        st.info("Tài khoản này chưa có câu hỏi đã duyệt trong ngân hàng.")
+        st.info("Tài khoản này chưa có câu hỏi đang sử dụng trong ngân hàng.")
     with st.expander("Tạo buổi ôn tập", expanded=not sessions):
         title = st.text_input("Tên buổi học", value="Ôn tập Toán", key="classroom_title")
         grade = st.selectbox("Khối", [6, 7, 8, 9])
@@ -852,8 +850,8 @@ div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-
             st.warning(f"Danh mục chưa có lớp đang hoạt động thuộc khối {grade}; cần quản trị viên thêm lớp vào danh mục.")
         available = [q for q in bank if int(q["item"]["grade_level"]) == grade]
         if not available:
-            st.info(f"Khối {grade} chưa có câu hỏi đã duyệt mà tài khoản này có quyền sử dụng. "
-                    "Bạn vẫn có thể nhập mã lớp; cần bổ sung câu hỏi đã duyệt của khối này để tạo buổi học.")
+            st.info(f"Khối {grade} chưa có câu hỏi đang sử dụng mà tài khoản này có quyền dùng. "
+                    "Bạn vẫn có thể nhập mã lớp; cần bổ sung câu hỏi của khối này để tạo buổi học.")
         lookup = {str(q["question_version_id"]): q for q in available}
         wheel_pack = st.toggle(
             "Chuẩn bị bộ 9 câu cho Vòng quay may mắn",
@@ -879,7 +877,7 @@ div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-
         if wheel_pack and len(selected) != 9:
             missing.append(f"đúng 9 câu cho Vòng quay (hiện có {len(selected)})")
         elif not wheel_pack and not selected:
-            missing.append("ít nhất một câu hỏi đã duyệt")
+            missing.append("ít nhất một câu hỏi")
         if missing:
             st.info("Để tạo buổi học, hãy nhập/chọn: " + ", ".join(missing) + ".")
         if st.button("Tạo buổi học", disabled=bool(missing),
@@ -925,7 +923,7 @@ div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-
                            if str(row["question_version_id"]) not in already_selected
                            and (session_grade is None or int(row["item"]["grade_level"]) == session_grade)]
             if not add_options:
-                st.info("Không còn câu đã duyệt phù hợp để thêm vào buổi này.")
+                st.info("Không còn câu hỏi phù hợp để thêm vào buổi này.")
             else:
                 from portal_v2.ui.classroom_question_picker import render_question_picker
                 add_selected = render_question_picker(
@@ -1017,7 +1015,7 @@ div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-
             )
             return
         if stage_mode == "🎡 Vòng quay may mắn":
-            st.caption("Quay/Dừng với câu Toán đã duyệt trong buổi học. "
+            st.caption("Quay/Dừng với câu Toán trong buổi học. "
                        "Điểm và câu đã chơi được lưu trong trình duyệt này.")
             if st.button("🎡 Chuẩn bị vòng quay", key=f"prepare_wheel_{selected_id}"):
                 try:
@@ -1063,14 +1061,14 @@ div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-
             return
     if queue:
         with st.expander("Sân khấu trình chiếu · dùng trực tiếp hoặc tải về", expanded=False):
-            st.caption("Tạo sân khấu từ các câu đã duyệt. Bấm Toàn màn hình trong sân khấu; nếu trình duyệt chặn khung nhúng, tải HTML và mở riêng.")
+            st.caption("Tạo sân khấu từ các câu đã chọn. Bấm Toàn màn hình trong sân khấu; nếu trình duyệt chặn khung nhúng, tải HTML và mở riêng.")
             if st.button("✨ Chuẩn bị sân khấu", key=f"prepare_offline_{selected_id}"):
                 try:
                     slides = []
                     for entry in queue:
                         row = by_version.get(str(entry["question_version_id"]))
                         if not row:
-                            raise ValueError("Một câu không còn ở trạng thái đã duyệt hoặc không thuộc tài khoản này.")
+                            raise ValueError("Một câu đã lưu trữ hoặc không thuộc tài khoản này.")
                         slides.append((row, _detail(client, str(entry["question_version_id"]))))
                     st.session_state["offline_presentation"] = (
                         selected_id, build_offline_presentation(session["title"], slides))

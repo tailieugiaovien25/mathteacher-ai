@@ -78,7 +78,7 @@ def render_classroom_tools(st, draft, client, user_id, activity):
             st.warning(f"Chưa đọc được buổi học: {exc}")
             return
         if sessions:
-            chosen = st.selectbox("Buổi học có câu hỏi đã duyệt", sessions,
+            chosen = st.selectbox("Buổi học có câu hỏi trong ngân hàng", sessions,
                                   format_func=lambda row: row["title"] + " · " + str(row.get("class_id") or ""),
                                   key="lesson_tool_session")
             kind = st.selectbox("Công cụ", list(TOOL_LABELS), format_func=TOOL_LABELS.get,
@@ -91,7 +91,7 @@ def render_classroom_tools(st, draft, client, user_id, activity):
                 except ValueError as exc:
                     st.error(str(exc))
         else:
-            st.info("Chưa có buổi học. Vào Lớp học ôn tập để tạo và chọn câu hỏi đã duyệt.")
+            st.info("Chưa có buổi học. Vào Lớp học ôn tập để tạo và chọn câu hỏi trong ngân hàng.")
     for tool in list(draft.get("classroom_tools", [])):
         if tool["activity"] != activity:
             continue

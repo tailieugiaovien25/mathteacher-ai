@@ -138,39 +138,41 @@ def render_auto_blueprint_suggestion(
             raise AutoBlueprintError("Quá nhiều câu mẫu; cần phân trang dữ liệu")
         version_ids = list({str(row["question_version_id"]) for row in examples})
         if not version_ids:
-            raise AutoBlueprintError("Chưa có câu mẫu đã duyệt cho phạm vi này")
+            raise AutoBlueprintError("Chưa có câu hỏi trong ngân hàng cho phạm vi này")
         versions = _data(client.table("assessment_question_versions")
-                         .select("question_version_id,question_id,question_type_code,cognitive_level_code,review_status,locked_at")
-                         .in_("question_version_id", version_ids).eq("review_status", "APPROVED")
-                         .not_.is_("locked_at", "null"))
+                         .select("question_version_id,question_id,version_number,question_type_code,cognitive_level_code")
+                         .in_("question_version_id", version_ids))
         version_by_id = {str(row["question_version_id"]): row for row in versions}
         question_ids = list({str(row["question_id"]) for row in versions})
         items = (_data(client.table("assessment_question_items")
-                       .select("question_id,grade_level,lifecycle_status")
+                       .select("question_id,grade_level,lifecycle_status,current_version_number")
                        .in_("question_id", question_ids).eq("lifecycle_status", "ACTIVE"))
                  if question_ids else [])
         allowed_questions = {str(row["question_id"]) for row in items
                              if int(row["grade_level"]) == int(setting["grade_level"])}
+        current_version_by_question = {str(row["question_id"]): int(row.get("current_version_number") or 0)
+                                       for row in items}
         section_by_type = {str(s["question_type_code"]): str(s["section_code"])
                            for s in sections}
         evidence: dict[str, set[tuple[str, str]]] = {}
-        reviewed_counts: Counter[str] = Counter()
+        bank_counts: Counter[str] = Counter()
         for link in examples:
             version = version_by_id.get(str(link["question_version_id"]))
-            if not version or str(version["question_id"]) not in allowed_questions:
+            if (not version or str(version["question_id"]) not in allowed_questions
+                    or int(version.get("version_number") or 0) != current_version_by_question.get(str(version["question_id"]))):
                 continue
             section_code = section_by_type.get(str(version["question_type_code"]))
             if section_code:
-                reviewed_counts[str(link["requirement_code"])] += 1
+                bank_counts[str(link["requirement_code"])] += 1
                 evidence.setdefault(str(link["requirement_code"]), set()).add(
                     (section_code, str(version["cognitive_level_code"])))
         frequency_unit = 0
-        for observed in reviewed_counts.values():
+        for observed in bank_counts.values():
             frequency_unit = gcd(frequency_unit, observed)
         missing = sorted(set(codes) - set(evidence))
         eligible = [{"requirement_code": code, "topic_code": by_code[code]["topic_code"],
                      "eligibility": sorted(pairs),
-                     "max_question_count": reviewed_counts[code] // frequency_unit}
+                     "max_question_count": bank_counts[code] // frequency_unit}
                     for code, pairs in sorted(evidence.items())
                     if code in by_code and by_code[code].get("status") == "ACTIVE"
                     and by_code[code].get("metadata", {}).get("canonical_status") == "VERIFIED"
@@ -188,9 +190,9 @@ def render_auto_blueprint_suggestion(
     except Exception as error:
         st.error(f"Không tải được dữ liệu để đề xuất ma trận: {error}")
         return
-    st.caption("Nguồn quy tắc dạng câu/mức độ: câu mẫu ACTIVE đã APPROVED và khóa; đề xuất cần giáo viên rà soát.")
+    st.caption("Nguồn quy tắc dạng câu/mức độ: câu hiện hành trong ngân hàng thuộc lớp đã chọn; đề xuất cần giáo viên rà soát.")
     if missing:
-        st.warning(f"{len(missing)} YCCĐ chưa có câu mẫu đã duyệt nên chưa thể suy ra dạng câu/mức độ; cần rà soát bổ sung: {', '.join(missing)}")
+        st.warning(f"{len(missing)} YCCĐ chưa có câu hỏi trong ngân hàng nên chưa thể suy ra dạng câu/mức độ; cần rà soát bổ sung: {', '.join(missing)}")
     saved_allocations = sorted((str(row["topic_code"]), str(row["section_code"]),
                                 str(row["cognitive_level_code"]), int(row["question_count"]),
                                 Decimal(str(row["target_score"]))) for row in saved_cells)
