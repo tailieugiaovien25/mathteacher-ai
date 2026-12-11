@@ -32,10 +32,10 @@ def test_route_ids_and_hidden_legacy_destinations():
     assert route_from_label("Soạn bài cùng chuẩn giáo án V2").visible is False
 
 
-def test_admin_registry_keeps_canonical_ids_and_review_page():
+def test_admin_registry_exposes_only_canonical_pages():
     routes = admin_routes()
-    assert tuple((route.route_id, route.label) for route in routes[:-1]) == tuple(
+    assert tuple((route.route_id, route.label) for route in routes) == tuple(
         (page.page_id, page.label) for page in admin_portal_pages()
     )
-    assert routes[-1].route_id == "math_question_reviews"
+    assert "math_question_reviews" not in {route.route_id for route in routes}
     assert len({route.route_id for route in routes}) == len(routes)
