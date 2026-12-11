@@ -300,6 +300,10 @@ def _working_from_version(
         {
             "question_id": row.get("question_id"),
             "source_version_id": row.get("question_version_id"),
+            "reactivates_archived_item": bool(
+                item.get("lifecycle_status")
+                and str(item.get("lifecycle_status")) != "ACTIVE"
+            ),
             "source_status": (
                 "REJECTED_SOURCE" if as_revision and row.get("review_status") == "REJECTED"
                 else "APPROVED_SOURCE" if as_revision
@@ -547,6 +551,10 @@ def _render_editor(
         )
     elif status in EDITABLE_STATUSES:
         st.info(f"Đang chỉnh sửa { _STATUS_LABELS.get(status, status) }. Lưu sẽ ghi vào phiên bản nháp hiện tại.")
+        if working.get("reactivates_archived_item"):
+            st.warning(
+                "Câu này đang lưu trữ. Khi lưu thay đổi, câu sẽ được kích hoạt lại trong ngân hàng."
+            )
     else:
         st.caption("Câu mới · lưu sẽ tạo bản nháp trong ngân hàng.")
 
@@ -875,8 +883,12 @@ def _render_editor(
         st.warning(issue)
     source_status = str(updated.get("source_status") or "NEW")
     if source_status in EDITABLE_STATUSES:
-        save_label = "Lưu thay đổi"
-        success_message = "Đã cập nhật bản nháp trong ngân hàng câu hỏi."
+        if updated.get("reactivates_archived_item"):
+            save_label = "Lưu thay đổi và kích hoạt lại"
+            success_message = "Đã cập nhật và kích hoạt lại câu hỏi trong ngân hàng."
+        else:
+            save_label = "Lưu thay đổi"
+            success_message = "Đã cập nhật bản nháp trong ngân hàng câu hỏi."
     elif source_status in {"APPROVED_SOURCE", "REJECTED_SOURCE"}:
         save_label = "Tạo phiên bản sửa"
         success_message = "Đã tạo phiên bản sửa mới; bản trước được giữ nguyên."
@@ -1163,6 +1175,11 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                     "Trạng thái": _STATUS_LABELS.get(
                         str(row.get("review_status") or ""), row.get("review_status")
                     ),
+                    "Vòng đời": (
+                        "Đang sử dụng"
+                        if str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
+                        else "Đã lưu trữ"
+                    ),
                     "Dạng": _QUESTION_TYPE_LABELS.get(
                         str(row.get("question_type_code") or ""),
                         row.get("question_type_code"),
@@ -1192,6 +1209,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                         f"{(lookup[version_id].get('item') or {}).get('question_code', '')}"
                         f" · v{lookup[version_id].get('version_number')}"
                         f" · {_STATUS_LABELS.get(str(lookup[version_id].get('review_status') or ''), lookup[version_id].get('review_status'))}"
+                        f" · {'Đang sử dụng' if str((lookup[version_id].get('item') or {}).get('lifecycle_status') or '') == 'ACTIVE' else 'Đã lưu trữ'}"
                         f" · {str(lookup[version_id].get('prompt_text') or '')[:85]}"
                     ),
                     key="qst_r2b_selected_version",
@@ -1206,16 +1224,20 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                 st.markdown("#### Nội dung")
                 st.markdown(str(row.get("prompt_text") or ""))
                 status = str(row.get("review_status") or "")
-                st.caption(f"{_STATUS_LABELS.get(status, status)} · Lớp {(row.get('item') or {}).get('grade_level')} · v{row.get('version_number')}")
+                lifecycle_label = (
+                    "Đang sử dụng" if str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
+                    else "Đã lưu trữ"
+                )
+                st.caption(f"{_STATUS_LABELS.get(status, status)} · Lớp {(row.get('item') or {}).get('grade_level')} · v{row.get('version_number')} · {lifecycle_label}")
                 action = st.columns(3)[0]
                 is_current_version = int(row.get("version_number") or 0) == int(
                     (row.get("item") or {}).get("current_version_number") or 0
                 )
                 item_is_active = str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
 
-                if status in EDITABLE_STATUSES and is_current_version and item_is_active:
+                if status in EDITABLE_STATUSES and is_current_version:
                     if action.button(
-                        "✏️ Chỉnh sửa câu hỏi",
+                        "✏️ Chỉnh sửa câu hỏi" if item_is_active else "♻️ Khôi phục và chỉnh sửa",
                         use_container_width=True,
                         key=f"qst_r2b_edit_{selected}",
                     ):
@@ -1305,3 +1327,4 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
             st,
             dict(st.session_state.get(WORKING_KEY) or _new_working()),
         )
+
