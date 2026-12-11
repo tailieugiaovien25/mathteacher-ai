@@ -1134,7 +1134,7 @@ def main() -> None:
     slide_designer_enabled = os.environ.get("MATHTEACHER_SLIDE_DESIGNER") == "1"
     if not slide_designer_enabled and current_page == "Thiết kế bài giảng":
         current_page = "Tổng quan"
-    assessment_hub_enabled = os.environ.get("MATHTEACHER_ASSESSMENT_HUB") == "1"
+    assessment_hub_enabled = os.environ.get("MATHTEACHER_ASSESSMENT_HUB", "1") != "0"
     if not assessment_hub_enabled and current_page == "Đề kiểm tra":
         current_page = "Tổng quan"
     menu_pages = tuple(
@@ -2147,6 +2147,7 @@ def main() -> None:
             st=st,
             client=client,
             user_id=str(user_id),
+            navigate=lambda page: select_portal_page(st.session_state, page),
         )
 
     elif selected == "Ma trận & bản đặc tả":
@@ -2158,6 +2159,7 @@ def main() -> None:
             st=st,
             client=client,
             user_id=str(user_id),
+            navigate=lambda page: select_portal_page(st.session_state, page),
         )
 
     elif selected == "AI xây dựng ngân hàng câu hỏi":
@@ -2178,7 +2180,12 @@ def main() -> None:
 
     elif selected == "Lớp học ôn tập":
         from portal_v2.ui.teacher_classroom_streamlit import render_teacher_classroom
-        render_teacher_classroom(st=st, client=client, user_id=str(user_id))
+        render_teacher_classroom(
+            st=st,
+            client=client,
+            user_id=str(user_id),
+            navigate=lambda page: select_portal_page(st.session_state, page),
+        )
 
     elif selected == "AI Trợ giảng":
         from portal_v2.ui.teaching_assistant_avatar_surface_streamlit import (
@@ -2211,6 +2218,7 @@ def main() -> None:
             st=st,
             client=client,
             user_id=str(user_id),
+            navigate=lambda page: select_portal_page(st.session_state, page),
         )
 
     elif selected == "Thư viện đề kiểm tra":
@@ -2293,6 +2301,7 @@ def main() -> None:
 
         render_assessment_builder_page(
             st=st,
+            navigate=lambda page: select_portal_page(st.session_state, page),
         )
 
     elif selected == "Tạo đề kiểm tra Toán 6":
@@ -2311,6 +2320,7 @@ def main() -> None:
             st=st,
             client=client,
             user_id=str(user_id),
+            navigate=lambda page: select_portal_page(st.session_state, page),
         )
 
     elif selected == "Thiết đặt giáo viên":

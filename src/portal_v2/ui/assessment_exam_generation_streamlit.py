@@ -250,14 +250,29 @@ def render_assessment_exam_generation_page(
     user_id: str,
     catalog: Any | None = None,
     service_factory: Callable[..., Any] = _default_service,
+    navigate=None,
 ) -> None:
     """Render draft generation without approving or publishing an exam."""
 
-    st.title("Tạo đề kiểm tra")
-    st.caption(
-        "Tạo bản nháp đề từ ma trận đã được phê duyệt, "
-        "ngân hàng câu hỏi và cấu hình đánh giá hiện hành."
-    )
+    if navigate is not None:
+        from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_header
+
+        render_assessment_workflow_header(
+            st,
+            current_step="generate",
+            title="Tạo đề kiểm tra",
+            description=(
+                "Tạo bản nháp từ ma trận đã duyệt, câu hỏi trong ngân hàng "
+                "và cấu hình đánh giá hiện hành."
+            ),
+            navigate=navigate,
+        )
+    else:
+        st.title("Tạo đề kiểm tra")
+        st.caption(
+            "Tạo bản nháp đề từ ma trận đã được phê duyệt, "
+            "ngân hàng câu hỏi và cấu hình đánh giá hiện hành."
+        )
     st.info(
         "Trang này chỉ tạo, lắp ráp và xác thực bản nháp. "
         "Hệ thống không tự phê duyệt, xuất bản hoặc sinh mã đề. "

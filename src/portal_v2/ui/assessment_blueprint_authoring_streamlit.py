@@ -715,8 +715,23 @@ def render_assessment_blueprint_authoring_page(
     st: Any,
     client: Any,
     user_id: str,
+    navigate=None,
 ) -> None:
-    st.title("Ma trận và bản đặc tả")
+    if navigate is not None:
+        from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_header
+
+        render_assessment_workflow_header(
+            st,
+            current_step="blueprint",
+            title="Ma trận và bản đặc tả",
+            description=(
+                "Chọn phạm vi và phân bổ câu hỏi theo yêu cầu cần đạt trước "
+                "khi tạo đề."
+            ),
+            navigate=navigate,
+        )
+    else:
+        st.title("Ma trận và bản đặc tả")
     from portal_v2.ui.admin_assessment_blueprint_preview_streamlit import (
         render_blueprint_documents_preview,
     )
