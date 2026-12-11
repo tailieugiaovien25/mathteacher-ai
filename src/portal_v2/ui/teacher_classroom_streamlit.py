@@ -44,7 +44,7 @@ def _rows(result: Any) -> list[dict]:
 def _question_bank(client: Any, user_id: str) -> list[dict]:
     items = _rows(_execute_classroom_read(
         client.table("assessment_question_items")
-        .select("question_id,question_code,grade_level,subject_code,lifecycle_status")
+        .select("question_id,question_code,grade_level,subject_code,lifecycle_status,current_version_number")
         .eq("owner_user_id", user_id).limit(1000)
     ))
     if not items:
@@ -52,12 +52,35 @@ def _question_bank(client: Any, user_id: str) -> list[dict]:
     by_id = {str(item["question_id"]): item for item in items}
     versions = _rows(_execute_classroom_read(
         client.table("assessment_question_versions")
-        .select("question_id,question_version_id,prompt_text,question_type_code,cognitive_level_code,version_number")
+        .select("question_id,question_version_id,prompt_text,question_type_code,cognitive_level_code,version_number,locked_at")
         .eq("review_status", "APPROVED")
         .in_("question_id", list(by_id)).limit(1000)
     ))
-    return [{**version, "item": by_id[str(version["question_id"])]}
-            for version in versions if str(version["question_id"]) in by_id]
+    current = [{**version, "item": by_id[str(version["question_id"])]}
+               for version in versions if str(version["question_id"]) in by_id
+               and version.get("locked_at")
+               and version.get("version_number") == by_id[str(version["question_id"])].get("current_version_number")
+               and by_id[str(version["question_id"])].get("lifecycle_status") == "ACTIVE"]
+    if not current:
+        return []
+    version_ids = [str(row["question_version_id"]) for row in current]
+    links = _rows(_execute_classroom_read(
+        client.table("assessment_question_requirement_links")
+        .select("question_version_id,requirement_code,link_role")
+        .in_("question_version_id", version_ids).eq("link_role", "PRIMARY").limit(1000)
+    ))
+    codes = list({str(row["requirement_code"]) for row in links})
+    requirements = (_rows(_execute_classroom_read(
+        client.table("assessment_learning_requirements")
+        .select("requirement_code,requirement_text,topic_code").in_("requirement_code", codes).limit(1000)
+    )) if codes else [])
+    requirement_map = {str(row["requirement_code"]): row for row in requirements}
+    links_by_version = {str(row["question_version_id"]): str(row["requirement_code"]) for row in links}
+    return [{**row,
+             "requirement_code": links_by_version.get(str(row["question_version_id"]), ""),
+             "requirement_text": requirement_map.get(links_by_version.get(str(row["question_version_id"]), ""), {}).get("requirement_text", ""),
+             "topic_code": requirement_map.get(links_by_version.get(str(row["question_version_id"]), ""), {}).get("topic_code", "")}
+            for row in current]
 
 
 def _detail(client: Any, version_id: str) -> dict:
@@ -790,6 +813,11 @@ div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-
             .select("session_id,title,status,current_position,show_answer,class_id,created_at")
             .eq("teacher_user_id", user_id).order("created_at", desc=True).limit(30)
         ))
+        class_rows = _rows(_execute_classroom_read(
+            client.table("class_catalogs")
+            .select("class_id,academic_year,grade_level,class_code,class_name")
+            .eq("status", "ACTIVE").order("academic_year", desc=True).limit(1000)
+        ))
     except Exception as exc:
         if _is_transient_classroom_read_error(exc):
             st.warning(f"Kết nối dữ liệu lớp học đang gián đoạn. Hãy tải lại trang sau ít giây: {exc}")
@@ -800,8 +828,20 @@ div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-
         st.info("Tài khoản này chưa có câu hỏi đã duyệt trong ngân hàng.")
     with st.expander("Tạo buổi ôn tập", expanded=not sessions):
         title = st.text_input("Tên buổi học", value="Ôn tập Toán", key="classroom_title")
-        class_id = st.text_input("Mã lớp (bắt buộc)", placeholder="Nhập lớp của buổi học, ví dụ: 7A2").strip()
         grade = st.selectbox("Khối", [6, 7, 8, 9])
+        class_options = {}
+        for class_row in class_rows:
+            match = re.search(r"\d+", str(class_row.get("grade_level") or ""))
+            if match and int(match.group()) == grade:
+                label = (f"{class_row['academic_year']} · {class_row['class_code']} · "
+                         f"{class_row['class_name']}")
+                class_options[label] = str(class_row["class_id"])
+        if class_options:
+            selected_class = st.selectbox("Lớp học", list(class_options), key="classroom_class_catalog")
+            class_id = class_options[selected_class]
+        else:
+            class_id = ""
+            st.warning(f"Danh mục chưa có lớp đang hoạt động thuộc khối {grade}; cần quản trị viên thêm lớp vào danh mục.")
         available = [q for q in bank if int(q["item"]["grade_level"]) == grade]
         if not available:
             st.info(f"Khối {grade} chưa có câu hỏi đã duyệt mà tài khoản này có quyền sử dụng. "
@@ -809,7 +849,7 @@ div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-
         lookup = {str(q["question_version_id"]): q for q in available}
         wheel_pack = st.toggle(
             "Chuẩn bị bộ 9 câu cho Vòng quay may mắn",
-            value=True,
+            value=False,
             key="classroom_visual_picker_wheel_pack",
             help="Bật: chọn đúng 9 câu để dùng trực tiếp với Vòng quay. Tắt: có thể chọn 1–30 câu cho trình chiếu thông thường.",
         )
@@ -866,6 +906,37 @@ div.st-key-classroom_question p{color:#142f4b;font-family:"Segoe UI",Arial,sans-
         st.error(f"Không đọc được danh sách câu: {exc}")
         return
     by_version = {str(q["question_version_id"]): q for q in bank}
+    if session["status"] == "PREPARING":
+        with st.expander("Thêm câu vào buổi đang chuẩn bị", expanded=False):
+            already_selected = {str(row["question_version_id"]) for row in queue}
+            session_class = next((row for row in class_rows
+                                  if str(row["class_id"]) == str(session["class_id"])), None)
+            session_grade_match = re.search(r"\d+", str((session_class or {}).get("grade_level") or ""))
+            session_grade = int(session_grade_match.group()) if session_grade_match else None
+            add_options = [row for row in bank
+                           if str(row["question_version_id"]) not in already_selected
+                           and (session_grade is None or int(row["item"]["grade_level"]) == session_grade)]
+            if not add_options:
+                st.info("Không còn câu đã duyệt phù hợp để thêm vào buổi này.")
+            else:
+                from portal_v2.ui.classroom_question_picker import render_question_picker
+                add_selected = render_question_picker(
+                    st, add_options, key=f"classroom_add_picker_{selected_id}",
+                    target_count=min(5, len(add_options)), max_selected=30,
+                    require_exact=False,
+                    preview_renderer=lambda row: _render_question(st, client, row, show_answer=False),
+                )
+                if st.button("Thêm câu đã chọn", disabled=not add_selected,
+                             key=f"classroom_add_questions_{selected_id}"):
+                    try:
+                        client.rpc("append_teacher_classroom_questions", {
+                            "target_session_id": selected_id,
+                            "selected_versions": add_selected,
+                        }).execute()
+                        st.success(f"Đã thêm {len(add_selected)} câu vào buổi ôn tập.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Không thể thêm câu: {exc}")
     if queue:
         stage_mode = st.radio(
             "Chế độ sân khấu", ("Trình chiếu câu hỏi", "🎡 Vòng quay may mắn", "🎤 Gameshow"),

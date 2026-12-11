@@ -186,6 +186,7 @@ def _render_entry_table(st: Any, entries: tuple[AssessmentExamLibraryEntry, ...]
 def render_assessment_exam_library_page(
     *, st: Any, client: Any, user_id: str,
     catalog: Any | None = None,
+    navigate=None,
 ) -> None:
     """Render a teacher-owned exam library with safe draft downloads."""
 
@@ -194,6 +195,9 @@ def render_assessment_exam_library_page(
         "Tra cứu các phiên bản đề bạn đã tạo. Thư viện chỉ hiển thị dữ liệu "
         "thuộc tài khoản đang đăng nhập; tải bản nháp không làm thay đổi trạng thái duyệt."
     )
+    if navigate is not None and st.button("Mở ngân hàng câu hỏi", key="exam_library_open_questions"):
+        navigate("Xưởng câu hỏi")
+        st.rerun()
     try:
         source = catalog or SupabaseAssessmentExamLibrary(
             client=client, user_id=user_id

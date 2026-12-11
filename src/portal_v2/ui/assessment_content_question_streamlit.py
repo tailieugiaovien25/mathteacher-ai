@@ -596,7 +596,7 @@ def _render_edit_content_question(st: Any, client: Any, version: dict,
             st.error(f"Không lưu được bản sửa: {exc}")
 
 
-def render_content_question_authoring(*, st: Any, client: Any, user_id: str) -> None:
+def render_content_question_authoring(*, st: Any, client: Any, user_id: str, navigate=None) -> None:
     _show_bank_style(st)
     st.markdown('<div class="qb-hero"><div class="qb-eyebrow">Công cụ giáo viên · Toán THCS</div>'
                 '<h2>AI xây dựng ngân hàng câu hỏi</h2>'
@@ -609,6 +609,9 @@ def render_content_question_authoring(*, st: Any, client: Any, user_id: str) -> 
         if st.button("Ngân hàng câu hỏi", key="content_ai_nav_library",
                      type="primary" if st.session_state["content_ai_workspace_view"] == "Xem ngân hàng" else "secondary",
                      use_container_width=True):
+            if navigate is not None:
+                navigate("Xưởng câu hỏi")
+                st.rerun()
             st.session_state["content_ai_workspace_view"] = "Xem ngân hàng"
     with nav_right:
         if st.button("Soạn câu hỏi mới", key="content_ai_nav_author",
@@ -920,44 +923,75 @@ def render_content_question_authoring(*, st: Any, client: Any, user_id: str) -> 
     if used_approach:
         st.caption("Kiểu tư duy của câu hiện tại: " + used_approach)
     generation = st.session_state.get("content_ai_generation_" + scope_hash, "existing")
-    revised = _edit_question_in_vietnamese(
-        st, candidate, question_type, "content_ai_form_" + scope_hash + "_" + generation)
-    issues = validate_candidate(revised, question_type, existing_prompts, float(score))
-    issues.extend(_structural_duplicate_warnings(revised.get("prompt_text", ""), existing_prompts))
-    issues.extend(_math_notation_issues(revised))
-    for issue in issues:
-        st.warning(issue)
-    teacher_checked = st.checkbox("Tôi đã đối chiếu nội dung, đáp án và lời giải",
-                                  key="content_ai_confirm_" + scope_hash)
-    with st.expander("Tùy chọn lưu trữ"):
-        idempotency_key = _field(st, st.text_input, "Mã chống lưu trùng", value=scope_hash,
-                                        key="content_ai_idempotency_" + scope_hash,
-                                        help="Hệ thống đã tạo mã này. Chỉ thay đổi khi cần tạo một câu khác với cùng nội dung chọn.")
-    if st.button("Lưu câu AI theo nội dung", key="content_ai_save_" + scope_hash):
-        if issues or not teacher_checked or not idempotency_key.strip():
-            reasons = []
-            if issues:
-                reasons.append("Sửa các cảnh báo về nội dung hoặc câu hỏi trùng ở phía trên")
-            if not teacher_checked:
-                reasons.append("tích ô xác nhận đã kiểm tra")
-            if not idempotency_key.strip():
-                reasons.append("điền mã chống lưu trùng trong Tùy chọn lưu trữ")
-            st.error("Chưa lưu được: " + "; ".join(reasons) + ".")
-        else:
-            try:
-                result = client.rpc("create_ai_content_question", {
-                    "target_textbook_id": book["textbook_id"],
-                    "target_unit_ids": chosen_ids, "target_grade_level": grade,
-                    "target_question_type_code": question_type,
-                    "target_authoring_mode": authoring_mode,
-                    "target_cognitive_level_code": level,
-                    "target_score": score, "target_candidate": revised,
-                    "target_idempotency_key": idempotency_key.strip(),
-                    "target_requirement_codes": [r["requirement_code"] for r in chosen_req],
-                    "target_competency_codes": [r["competency_code"] for r in chosen_comp],
-                    "target_content_excerpt": extracted_text,
-                }).execute()
-                st.success(f"Đã lưu câu AI chờ giáo viên gửi duyệt: {result.data}")
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Không lưu được câu AI: {exc}")
+    from portal_v2.ui.question_studio_streamlit import (
+        _load_versions,
+        candidate_to_working,
+        render_question_editor,
+    )
+    editor_state = "content_ai_working_" + scope_hash + "_" + generation
+    if editor_state not in st.session_state:
+        metadata = {
+            "authoring_mode": authoring_mode,
+            "textbook_id": str(book["textbook_id"]),
+            "textbook_title": str(book["title"]),
+            "textbook_unit_ids": [str(value) for value in chosen_ids],
+            "content_scope": context["content_scope"],
+            "content_excerpt": extracted_text,
+            "requirement_codes": [row["requirement_code"] for row in chosen_req],
+            "competency_codes": [row["competency_code"] for row in chosen_comp],
+            "question_approach": used_approach or "",
+            "idempotency_key": st.session_state.get("content_ai_idempotency_" + scope_hash, ""),
+        }
+        st.session_state[editor_state] = candidate_to_working(
+            candidate,
+            grade_level=grade,
+            question_type_code=question_type,
+            cognitive_level_code=level,
+            default_score=float(score),
+            question_code="CONTENT-AI-" + str(generation).replace("-", "")[:24],
+            requirement_code=chosen_req[0]["requirement_code"] if chosen_req else "",
+            competency_code=chosen_comp[0]["competency_code"] if chosen_comp else "",
+            origin_type="AI",
+            metadata=metadata,
+        )
+    teacher_checked = st.checkbox(
+        "Tôi đã đối chiếu nội dung với nguồn SGK, đáp án và lời giải",
+        key="content_ai_confirm_" + scope_hash,
+    )
+    st.caption("Câu AI sẽ được lưu ở trạng thái Bản nháp AI. Gắn YCCĐ và năng lực chính rồi gửi duyệt từ ngân hàng.")
+    try:
+        bank_versions = _load_versions(client, user_id)
+    except Exception as exc:
+        st.error(f"Không tải được ngân hàng để kiểm tra mã câu: {exc}")
+        return
+    def validate_shared_question(working: dict) -> list[str]:
+        answer_data = working.get("answer") or {}
+        revised_candidate = {
+            "prompt_text": working.get("prompt_text", ""),
+            "answer": answer_data.get("exact_answer_text", ""),
+            "solution": working.get("solution_text", ""),
+            "options": [{"text": row.get("option_text", ""), "is_correct": row.get("is_correct", False)}
+                        for row in working.get("options", [])],
+            "statements": [{"text": row.get("statement_text", ""), "correct_value": row.get("correct_value", False)}
+                           for row in working.get("statements", [])],
+            "scoring_steps": [{"description": row.get("step_description", ""), "score": row.get("step_score", 0)}
+                              for row in working.get("scoring_steps", [])],
+        }
+        current_type = str(working.get("question_type_code") or question_type)
+        issues = validate_candidate(revised_candidate, current_type, existing_prompts,
+                                    float(working.get("default_score") or score))
+        issues.extend(_structural_duplicate_warnings(revised_candidate["prompt_text"], existing_prompts))
+        issues.extend(_math_notation_issues(revised_candidate))
+        return issues
+    if render_question_editor(
+        st=st,
+        client=client,
+        versions=bank_versions,
+        state_key=editor_state,
+        save_guard=teacher_checked,
+        additional_validator=validate_shared_question,
+    ):
+        st.session_state.pop(candidate_key, None)
+        st.session_state.pop(editor_state, None)
+        st.success("Câu đã được lưu vào ngân hàng ở trạng thái Bản nháp AI.")
+        st.rerun()

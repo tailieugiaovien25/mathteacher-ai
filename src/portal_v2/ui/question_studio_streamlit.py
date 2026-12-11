@@ -1,14 +1,9 @@
-"""Question Studio R2B controlled foundation.
-
-R2B reads the real teacher-owned Math question bank, lets the teacher open
-editable content into a working editor, creates a working revision from an
-APPROVED version, and previews it. It intentionally performs NO database
-writes. Transactional persistence is reserved for R2C.
-"""
+"""Unified teacher question bank and transactional authoring workspace."""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Callable
+from uuid import uuid4
 
 PAGE_TITLE = "Xưởng câu hỏi"
 WORKING_KEY = "qst_r2b_working_draft"
@@ -17,10 +12,29 @@ QUESTION_TYPES = (
     "MULTIPLE_CHOICE",
     "TRUE_FALSE",
     "SHORT_RESPONSE",
-    "SHORT_ANSWER",
     "ESSAY",
 )
-EDITABLE_STATUSES = {"DRAFT", "REVISION_REQUIRED"}
+EDITABLE_STATUSES = {"DRAFT", "AI_PROPOSED", "REVISION_REQUIRED"}
+_STATUS_LABELS = {
+    "DRAFT": "Bản nháp",
+    "AI_PROPOSED": "Bản nháp AI",
+    "PENDING_REVIEW": "Chờ duyệt",
+    "REVISION_REQUIRED": "Cần chỉnh sửa",
+    "APPROVED": "Đã duyệt",
+    "REJECTED": "Không duyệt",
+    "RETIRED": "Ngừng sử dụng",
+}
+_QUESTION_TYPE_LABELS = {
+    "MULTIPLE_CHOICE": "Trắc nghiệm 4 lựa chọn",
+    "TRUE_FALSE": "Đúng / Sai",
+    "SHORT_RESPONSE": "Trả lời ngắn",
+    "ESSAY": "Tự luận",
+}
+_COGNITIVE_LABELS = {
+    "KNOW": "Nhận biết",
+    "UNDERSTAND": "Thông hiểu",
+    "APPLY": "Vận dụng",
+}
 
 
 def _rows(result: Any) -> list[dict[str, Any]]:
@@ -40,7 +54,7 @@ def _new_working() -> dict[str, Any]:
         "question_code": "",
         "grade_level": 6,
         "question_type_code": "MULTIPLE_CHOICE",
-        "cognitive_level_code": "NB",
+        "cognitive_level_code": "KNOW",
         "prompt_text": "",
         "stimulus_text": "",
         "instruction_text": "",
@@ -72,7 +86,77 @@ def _new_working() -> dict[str, Any]:
             {"step_code": "S3", "step_description": "", "step_score": 0.0},
             {"step_code": "S4", "step_description": "", "step_score": 0.0},
         ],
+        "metadata": {},
+        "working_token": str(uuid4()),
     }
+
+
+def candidate_to_working(
+    candidate: dict[str, Any],
+    *,
+    grade_level: int,
+    question_type_code: str,
+    cognitive_level_code: str,
+    default_score: float,
+    question_code: str,
+    requirement_code: str = "",
+    competency_code: str = "",
+    origin_type: str = "AI",
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Normalize manual and AI candidates into the same saved editor model."""
+    working = _new_working()
+    answer_value = candidate.get("answer")
+    answer = dict(answer_value) if isinstance(answer_value, Mapping) else {
+        "exact_answer_text": str(answer_value or ""),
+        "answer_explanation": str(candidate.get("answer_explanation") or ""),
+    }
+    working.update({
+        "grade_level": int(grade_level),
+        "question_type_code": str(question_type_code),
+        "cognitive_level_code": str(cognitive_level_code),
+        "default_score": float(default_score),
+        "question_code": str(question_code),
+        "prompt_text": str(candidate.get("prompt_text") or ""),
+        "stimulus_text": str(candidate.get("stimulus_text") or ""),
+        "instruction_text": str(candidate.get("instruction_text") or ""),
+        "primary_requirement_code": str(requirement_code or ""),
+        "primary_competency_code": str(competency_code or ""),
+        "origin_type": "AI" if origin_type == "AI" else "HUMAN",
+        "answer": answer,
+        "solution_text": str(candidate.get("solution") or candidate.get("solution_text") or ""),
+        "metadata": dict(metadata or {}),
+    })
+    working["options"] = [
+        {
+            "option_code": chr(ord("A") + index),
+            "option_text": str(item.get("option_text") or item.get("text") or ""),
+            "is_correct": item.get("is_correct") is True,
+        }
+        for index, item in enumerate(candidate.get("options") or [])
+        if isinstance(item, Mapping)
+    ][:4] or working["options"]
+    working["statements"] = [
+        {
+            "statement_code": chr(ord("a") + index),
+            "statement_text": str(item.get("statement_text") or item.get("text") or ""),
+            "correct_value": item.get("correct_value") is True,
+        }
+        for index, item in enumerate(candidate.get("statements") or [])
+        if isinstance(item, Mapping)
+    ][:4] or working["statements"]
+    steps = candidate.get("scoring_steps") or []
+    if isinstance(steps, list) and steps:
+        working["scoring_steps"] = [
+            {
+                "step_code": f"S{index + 1}",
+                "step_description": str(item.get("step_description") or item.get("description") or ""),
+                "step_score": float(item.get("step_score", item.get("score", 0)) or 0),
+            }
+            for index, item in enumerate(steps[:12])
+            if isinstance(item, Mapping)
+        ]
+    return working
 
 
 def _load_versions(client: Any, user_id: str) -> list[dict[str, Any]]:
@@ -103,7 +187,7 @@ def _load_versions(client: Any, user_id: str) -> list[dict[str, Any]]:
                     "question_version_id,question_id,version_number,"
                     "question_type_code,cognitive_level_code,prompt_text,"
                     "stimulus_text,instruction_text,estimated_minutes,"
-                    "default_score,origin_type,review_status,locked_at,"
+                    "default_score,origin_type,review_status,locked_at,metadata,"
                     "created_at,updated_at"
                 )
                 .in_("question_id", ids[start : start + 100])
@@ -202,8 +286,8 @@ def _working_from_version(
             "question_id": row.get("question_id"),
             "source_version_id": row.get("question_version_id"),
             "source_status": (
-                "APPROVED_SOURCE"
-                if as_revision
+                "REJECTED_SOURCE" if as_revision and row.get("review_status") == "REJECTED"
+                else "APPROVED_SOURCE" if as_revision
                 else str(row.get("review_status") or "")
             ),
             "base_version_number": int(row.get("version_number") or 0),
@@ -213,14 +297,16 @@ def _working_from_version(
                 row.get("question_type_code") or "MULTIPLE_CHOICE"
             ),
             "cognitive_level_code": str(
-                row.get("cognitive_level_code") or "NB"
+                row.get("cognitive_level_code") or "KNOW"
             ),
             "prompt_text": str(row.get("prompt_text") or ""),
             "stimulus_text": str(row.get("stimulus_text") or ""),
             "instruction_text": str(row.get("instruction_text") or ""),
             "estimated_minutes": float(row.get("estimated_minutes") or 2.0),
             "default_score": float(row.get("default_score") or 0.25),
-            "origin_type": "HUMAN",
+            "origin_type": str(row.get("origin_type") or "HUMAN"),
+            "metadata": dict(row.get("metadata") or {}),
+            "working_token": str(uuid4()),
         }
     )
 
@@ -268,7 +354,7 @@ def _working_from_version(
                 "step_description": str(x.get("step_description") or ""),
                 "step_score": float(x.get("step_score") or 0.0),
             }
-            for i, x in enumerate(steps[:4], 1)
+            for i, x in enumerate(steps[:12], 1)
         ]
 
     requirements = detail.get("requirements") or []
@@ -301,6 +387,7 @@ def _cognitive_choices(client: Any, versions: list[dict[str, Any]]) -> list[str]
         rows = _rows(
             client.table("assessment_cognitive_levels")
             .select("cognitive_level_code")
+            .eq("status", "ACTIVE")
             .limit(100)
             .execute()
         )
@@ -311,7 +398,7 @@ def _cognitive_choices(client: Any, versions: list[dict[str, Any]]) -> list[str]
         )
     except Exception:
         pass
-    values.update({"NB", "TH", "VD"})
+    values.update({"KNOW", "UNDERSTAND", "APPLY"})
     return sorted(values)
 
 
@@ -359,7 +446,7 @@ def _render_preview(st: Any, working: dict[str, Any]) -> None:
             st.markdown(
                 f"**{i}.** {statement.get('statement_text') or '…'}"
             )
-    elif kind in {"SHORT_RESPONSE", "SHORT_ANSWER"}:
+    elif kind == "SHORT_RESPONSE":
         st.text_input(
             "Câu trả lời của học sinh",
             value="",
@@ -390,7 +477,7 @@ def _render_preview(st: Any, working: dict[str, Any]) -> None:
                     for i, x in enumerate(working.get("statements") or [], 1)
                 )
             )
-        elif kind in {"SHORT_RESPONSE", "SHORT_ANSWER"}:
+        elif kind == "SHORT_RESPONSE":
             st.write(
                 "Đáp án:",
                 str(
@@ -430,22 +517,23 @@ def _render_editor(
     *,
     client: Any,
     versions: list[dict[str, Any]],
-) -> None:
-    working = dict(st.session_state.get(WORKING_KEY) or _new_working())
+    state_key: str = WORKING_KEY,
+    save_guard: bool = True,
+    additional_validator: Callable[[dict[str, Any]], list[str]] | None = None,
+) -> bool:
+    working = dict(st.session_state.get(state_key) or _new_working())
+    token = str(working.get("working_token") or uuid4())
+    key = f"qst_editor_{token}"
     status = str(working.get("source_status") or "NEW")
 
-    if status == "APPROVED_SOURCE":
+    if status in {"APPROVED_SOURCE", "REJECTED_SOURCE"}:
         st.info(
-            "Đây là bản sửa làm việc từ câu APPROVED. "
-            "Bản APPROVED gốc không bị thay đổi."
+            "Bạn đang tạo phiên bản mới từ câu đã khóa. Phiên bản trước được giữ nguyên."
         )
     elif status in EDITABLE_STATUSES:
-        st.info(
-            f"Đã mở nội dung {status} vào vùng làm việc. "
-            "R2B chưa ghi thay đổi trở lại CSDL."
-        )
+        st.info(f"Đang chỉnh sửa { _STATUS_LABELS.get(status, status) }. Lưu sẽ ghi vào phiên bản nháp hiện tại.")
     else:
-        st.caption("Bản nháp làm việc mới · chưa ghi CSDL.")
+        st.caption("Câu mới · lưu sẽ tạo bản nháp trong ngân hàng.")
 
     left, right = st.columns([1, 2])
 
@@ -456,7 +544,7 @@ def _render_editor(
         "Lớp",
         GRADES,
         index=GRADES.index(current_grade),
-        key="qst_r2b_grade",
+        key=f"{key}_grade",
     )
 
     current_kind = str(
@@ -468,11 +556,12 @@ def _render_editor(
         "Dạng câu hỏi",
         QUESTION_TYPES,
         index=QUESTION_TYPES.index(current_kind),
-        key="qst_r2b_kind",
+        format_func=lambda value: _QUESTION_TYPE_LABELS.get(value, value),
+        key=f"{key}_kind",
     )
 
     cognitive_choices = _cognitive_choices(client, versions)
-    current_level = str(working.get("cognitive_level_code") or "NB")
+    current_level = str(working.get("cognitive_level_code") or "KNOW")
     if current_level not in cognitive_choices:
         cognitive_choices.append(current_level)
         cognitive_choices.sort()
@@ -480,7 +569,8 @@ def _render_editor(
         "Mức độ nhận thức",
         cognitive_choices,
         index=cognitive_choices.index(current_level),
-        key="qst_r2b_cognitive",
+        format_func=lambda value: f"{_COGNITIVE_LABELS.get(value, value)} · {value}",
+        key=f"{key}_cognitive",
     )
 
     default_score = left.number_input(
@@ -489,7 +579,7 @@ def _render_editor(
         max_value=10.0,
         value=float(working.get("default_score") or 0.25),
         step=0.25,
-        key="qst_r2b_score",
+        key=f"{key}_score",
     )
     estimated_minutes = left.number_input(
         "Thời gian dự kiến (phút)",
@@ -497,46 +587,84 @@ def _render_editor(
         max_value=120.0,
         value=float(working.get("estimated_minutes") or 2.0),
         step=0.5,
-        key="qst_r2b_minutes",
+        key=f"{key}_minutes",
     )
     question_code = left.text_input(
         "Mã câu hỏi",
         value=str(working.get("question_code") or ""),
-        help="R2C sẽ kiểm tra trùng mã trước khi ghi CSDL.",
-        key="qst_r2b_code",
+        help="Mã câu phải duy nhất trong ngân hàng của bạn.",
+        key=f"{key}_code",
     )
 
     prompt = right.text_area(
         "Nội dung câu hỏi",
         value=str(working.get("prompt_text") or ""),
         height=170,
-        key="qst_r2b_prompt",
+        key=f"{key}_prompt",
     )
     stimulus = right.text_area(
         "Ngữ liệu / dữ kiện (nếu có)",
         value=str(working.get("stimulus_text") or ""),
         height=90,
-        key="qst_r2b_stimulus",
+        key=f"{key}_stimulus",
     )
     instruction = right.text_input(
         "Hướng dẫn làm câu",
         value=str(working.get("instruction_text") or ""),
-        key="qst_r2b_instruction",
+        key=f"{key}_instruction",
     )
 
     st.markdown("#### Liên kết chuẩn")
     c1, c2 = st.columns(2)
-    requirement = c1.text_input(
+    try:
+        requirement_rows = _rows(
+            client.table("assessment_learning_requirements")
+            .select("requirement_code,requirement_text")
+            .eq("grade_level", grade).eq("status", "ACTIVE")
+            .order("requirement_code").limit(500).execute()
+        )
+        competency_rows = _rows(
+            client.table("assessment_mathematical_competencies")
+            .select("competency_code,competency_name")
+            .eq("status", "ACTIVE").order("sequence_number").limit(100).execute()
+        )
+    except Exception as exc:
+        st.warning(f"Chưa tải được danh mục YCCĐ và năng lực: {exc}")
+        requirement_rows, competency_rows = [], []
+    requirement_labels = {
+        str(row["requirement_code"]): f"{row['requirement_code']} · {row['requirement_text']}"
+        for row in requirement_rows
+    }
+    competency_labels = {
+        str(row["competency_code"]): f"{row['competency_code']} · {row['competency_name']}"
+        for row in competency_rows
+    }
+    current_requirement = str(working.get("primary_requirement_code") or "")
+    current_competency = str(working.get("primary_competency_code") or "")
+    requirement_codes = [""] + list(requirement_labels)
+    competency_codes = [""] + list(competency_labels)
+    if current_requirement and current_requirement not in requirement_codes:
+        requirement_codes.append(current_requirement)
+        requirement_labels[current_requirement] = current_requirement
+    if current_competency and current_competency not in competency_codes:
+        competency_codes.append(current_competency)
+        competency_labels[current_competency] = current_competency
+    requirement = c1.selectbox(
         "YCCĐ chính",
-        value=str(working.get("primary_requirement_code") or ""),
-        help="Gợi ý SGK → PPCT → YCCĐ sẽ nối ở bước sau.",
-        key="qst_r2b_requirement",
+        requirement_codes,
+        index=requirement_codes.index(current_requirement),
+        format_func=lambda code: requirement_labels.get(code, "Chưa gắn YCCĐ"),
+        key=f"{key}_requirement",
     )
-    competency = c2.text_input(
+    competency = c2.selectbox(
         "Năng lực chính",
-        value=str(working.get("primary_competency_code") or ""),
-        key="qst_r2b_competency",
+        competency_codes,
+        index=competency_codes.index(current_competency),
+        format_func=lambda code: competency_labels.get(code, "Chưa gắn năng lực"),
+        key=f"{key}_competency",
     )
+    if not requirement or not competency:
+        st.caption("Có thể lưu nháp trước; cần gắn cả YCCĐ và năng lực để gửi câu đi duyệt.")
 
     options = [dict(x) for x in (working.get("options") or [])]
     while len(options) < 4:
@@ -562,6 +690,7 @@ def _render_editor(
 
     answer = dict(working.get("answer") or {})
     scoring_steps = [dict(x) for x in (working.get("scoring_steps") or [])]
+    scoring_steps = scoring_steps[:12]
     while len(scoring_steps) < 4:
         i = len(scoring_steps) + 1
         scoring_steps.append(
@@ -589,7 +718,7 @@ def _render_editor(
             ("A", "B", "C", "D"),
             index=("A", "B", "C", "D").index(correct_default),
             horizontal=True,
-            key="qst_r2b_correct_option",
+            key=f"{key}_correct_option",
         )
         options = [
             {
@@ -598,7 +727,7 @@ def _render_editor(
                     f"Phương án {code}",
                     value=str(options[i].get("option_text") or ""),
                     height=75,
-                    key=f"qst_r2b_option_{code}",
+                    key=f"{key}_option_{code}",
                 ),
                 "is_correct": code == correct,
             }
@@ -617,29 +746,29 @@ def _render_editor(
                         f"Ý {code}",
                         value=str(statements[i].get("statement_text") or ""),
                         height=75,
-                        key=f"qst_r2b_statement_{code}",
+                        key=f"{key}_statement_{code}",
                     ),
                     "correct_value": cols[1].checkbox(
                         "Đúng",
                         value=bool(statements[i].get("correct_value")),
-                        key=f"qst_r2b_statement_correct_{code}",
+                        key=f"{key}_statement_correct_{code}",
                     ),
                 }
             )
         statements = updated_statements
 
-    elif kind in {"SHORT_RESPONSE", "SHORT_ANSWER"}:
+    elif kind == "SHORT_RESPONSE":
         st.markdown("#### Đáp án ngắn")
         answer["exact_answer_text"] = st.text_input(
             "Đáp án chính xác",
             value=str(answer.get("exact_answer_text") or ""),
-            key="qst_r2b_exact_answer",
+            key=f"{key}_exact_answer",
         )
         answer["answer_explanation"] = st.text_area(
             "Giải thích đáp án",
             value=str(answer.get("answer_explanation") or ""),
             height=100,
-            key="qst_r2b_answer_explanation",
+            key=f"{key}_answer_explanation",
         )
 
     st.markdown("#### Lời giải")
@@ -647,13 +776,14 @@ def _render_editor(
         "Lời giải chính",
         value=str(working.get("solution_text") or ""),
         height=180,
-        key="qst_r2b_solution",
+        key=f"{key}_solution",
     )
 
+    add_scoring_step = False
     if kind == "ESSAY":
         st.markdown("#### Thang điểm")
         updated_steps = []
-        for i in range(4):
+        for i in range(len(scoring_steps)):
             cols = st.columns([1, 5, 1.4])
             updated_steps.append(
                 {
@@ -662,14 +792,14 @@ def _render_editor(
                         value=str(
                             scoring_steps[i].get("step_code") or f"S{i + 1}"
                         ),
-                        key=f"qst_r2b_step_code_{i}",
+                        key=f"{key}_step_code_{i}",
                     ),
                     "step_description": cols[1].text_input(
                         "Nội dung chấm",
                         value=str(
                             scoring_steps[i].get("step_description") or ""
                         ),
-                        key=f"qst_r2b_step_description_{i}",
+                        key=f"{key}_step_description_{i}",
                     ),
                     "step_score": cols[2].number_input(
                         "Điểm",
@@ -677,14 +807,17 @@ def _render_editor(
                         max_value=10.0,
                         value=float(scoring_steps[i].get("step_score") or 0.0),
                         step=0.25,
-                        key=f"qst_r2b_step_score_{i}",
+                        key=f"{key}_step_score_{i}",
                     ),
                 }
             )
         scoring_steps = updated_steps
+        if len(scoring_steps) < 12:
+            add_scoring_step = st.button("＋ Thêm bước chấm", key=f"{key}_add_scoring_step")
 
     updated = {
         **working,
+        "working_token": token,
         "grade_level": grade,
         "question_type_code": kind,
         "cognitive_level_code": cognitive,
@@ -702,54 +835,130 @@ def _render_editor(
         "solution_text": solution_text.strip(),
         "scoring_steps": scoring_steps,
     }
+    if add_scoring_step:
+        updated["scoring_steps"].append({
+            "step_code": f"S{len(updated['scoring_steps']) + 1}",
+            "step_description": "",
+            "step_score": 0.0,
+        })
+    if kind == "MULTIPLE_CHOICE":
+        updated["answer"] = {**answer, "exact_answer_text": correct}
+    elif kind == "TRUE_FALSE":
+        updated["answer"] = {
+            **answer,
+            "exact_answer_text": "; ".join(
+                f"{item['statement_code']}) {'Đúng' if item['correct_value'] else 'Sai'}"
+                for item in statements
+            ),
+        }
+    st.session_state[state_key] = updated
 
-    save_col, reset_col, db_col = st.columns(3)
-    if save_col.button(
-        "💾 Lưu bản nháp làm việc",
+    issues = _working_issues(updated, versions)
+    if additional_validator is not None:
+        issues.extend(additional_validator(updated))
+    for issue in issues:
+        st.warning(issue)
+    if st.button(
+        "Lưu câu AI vào ngân hàng" if updated.get("origin_type") == "AI" else "Lưu bản nháp vào ngân hàng",
         type="primary",
         use_container_width=True,
-        key="qst_r2b_save_working",
+        disabled=bool(issues) or not save_guard,
+        key=f"{key}_save_to_bank",
     ):
-        st.session_state[WORKING_KEY] = updated
-        st.success(
-            "Đã lưu bản nháp trong phiên làm việc. "
-            "R2B chưa ghi bất kỳ thay đổi nào vào CSDL."
-        )
-
-    if reset_col.button(
-        "🧹 Tạo bản nháp mới",
-        use_container_width=True,
-        key="qst_r2b_reset_working",
-    ):
-        st.session_state[WORKING_KEY] = _new_working()
-        st.rerun()
-
-    db_col.button(
-        "🗄️ Ghi vào Ngân hàng (R2C)",
-        disabled=True,
-        use_container_width=True,
-        help=(
-            "Chỉ bật sau khi lớp lưu transaction nhiều bảng được kiểm thử."
-        ),
-        key="qst_r2b_database_save_disabled",
-    )
+        try:
+            response = client.rpc("save_assessment_question_draft", {
+                "target_question_id": updated.get("question_id"),
+                "target_source_version_id": updated.get("source_version_id"),
+                "target_candidate": updated,
+                "target_grade_level": updated["grade_level"],
+                "target_question_type_code": updated["question_type_code"],
+                "target_cognitive_level_code": updated["cognitive_level_code"],
+                "target_score": updated["default_score"],
+                "target_estimated_minutes": updated["estimated_minutes"],
+                "target_question_code": updated["question_code"],
+                "target_primary_requirement_code": updated["primary_requirement_code"] or None,
+                "target_primary_competency_code": updated["primary_competency_code"] or None,
+                "target_origin_type": updated.get("origin_type") or "HUMAN",
+                "target_initial_status": "AI_PROPOSED" if updated.get("origin_type") == "AI" else "DRAFT",
+                "target_metadata": updated.get("metadata") or {},
+            }).execute()
+            if not getattr(response, "data", None):
+                raise ValueError("CSDL không trả về mã phiên bản câu hỏi vừa lưu.")
+            st.success("Đã lưu câu hỏi vào ngân hàng.")
+            return True
+        except Exception as exc:
+            st.error(f"Không lưu được câu hỏi: {exc}")
 
     st.divider()
     _render_preview(st, updated)
+    return False
 
 
-def render_question_studio(*, st: Any, client: Any, user_id: str) -> None:
-    """Render Question Studio R2B without database mutation."""
-    st.title("🧰 Xưởng câu hỏi")
-    st.caption(
-        "QST-R2B · Đọc Ngân hàng câu hỏi thật + biên soạn bản nháp làm việc "
-        "+ preview. Không ghi CSDL ở phiên bản này."
-    )
-    st.info(
-        "R2B giữ nguyên governance: APPROVED/PENDING_REVIEW không bị sửa trực "
-        "tiếp. Ghi vào Ngân hàng chỉ được mở ở R2C sau khi transaction save "
-        "được kiểm thử."
-    )
+def _working_issues(working: dict[str, Any], versions: list[dict[str, Any]]) -> list[str]:
+    issues: list[str] = []
+    if not str(working.get("question_code") or "").strip():
+        issues.append("Nhập mã câu hỏi.")
+    if not str(working.get("prompt_text") or "").strip():
+        issues.append("Nhập nội dung câu hỏi.")
+    if not str(working.get("solution_text") or "").strip():
+        issues.append("Nhập lời giải.")
+    if float(working.get("default_score") or 0) <= 0:
+        issues.append("Điểm của câu phải lớn hơn 0.")
+    code = str(working.get("question_code") or "").strip().casefold()
+    question_id = str(working.get("question_id") or "")
+    if any(
+        str((row.get("item") or {}).get("question_code") or "").casefold() == code
+        and str(row.get("question_id") or "") != question_id
+        for row in versions
+    ):
+        issues.append("Mã câu hỏi này đã được dùng trong ngân hàng của bạn.")
+    kind = str(working.get("question_type_code") or "")
+    if kind == "MULTIPLE_CHOICE":
+        options = working.get("options") or []
+        if len(options) != 4 or any(not str(row.get("option_text") or "").strip() for row in options):
+            issues.append("Trắc nghiệm cần đủ bốn phương án có nội dung.")
+        elif sum(bool(row.get("is_correct")) for row in options) != 1:
+            issues.append("Chọn đúng một phương án đúng.")
+    elif kind == "TRUE_FALSE":
+        statements = working.get("statements") or []
+        if len(statements) != 4 or any(not str(row.get("statement_text") or "").strip() for row in statements):
+            issues.append("Dạng đúng/sai cần đủ bốn nhận định có nội dung.")
+    elif kind == "SHORT_RESPONSE":
+        answer = working.get("answer") or {}
+        if not str(answer.get("exact_answer_text") or "").strip():
+            issues.append("Nhập đáp án ngắn.")
+    elif kind == "ESSAY":
+        steps = [
+            row for row in (working.get("scoring_steps") or [])
+            if str(row.get("step_description") or "").strip() and float(row.get("step_score") or 0) > 0
+        ]
+        if not steps:
+            issues.append("Tự luận cần ít nhất một bước chấm có điểm.")
+        elif abs(sum(float(row["step_score"]) for row in steps) - float(working["default_score"])) > 0.0001:
+            issues.append("Tổng điểm các bước chấm phải bằng điểm câu hỏi.")
+    return issues
+
+
+def render_question_editor(
+    *, st: Any, client: Any, versions: list[dict[str, Any]], state_key: str = WORKING_KEY,
+    save_guard: bool = True,
+    additional_validator: Callable[[dict[str, Any]], list[str]] | None = None,
+) -> bool:
+    """Shared manual/AI editor that saves one validated question transactionally."""
+    return _render_editor(st, client=client, versions=versions, state_key=state_key,
+                          save_guard=save_guard, additional_validator=additional_validator)
+
+
+def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None) -> None:
+    """Render the bank, reusable editor and review entry point."""
+    st.title("📚 Ngân hàng câu hỏi")
+    st.caption("Tạo câu thủ công hoặc bằng AI, chỉnh sửa bản nháp, gửi duyệt và theo dõi trạng thái tại một nơi.")
+    st.info("Câu đã duyệt luôn được giữ nguyên. Khi sửa câu đã duyệt, hệ thống tạo phiên bản mới để gửi duyệt lại.")
+    if navigate is not None and st.button("✨ Tạo câu theo nội dung SGK bằng AI", key="qst_open_content_ai"):
+        st.session_state["qst_open_ai_content"] = True
+        st.session_state["content_ai_workspace_view"] = "Soạn câu hỏi mới"
+        navigate("AI xây dựng ngân hàng câu hỏi")
+        st.rerun()
 
     if client is None:
         st.error("Chưa có kết nối Supabase.")
@@ -761,23 +970,37 @@ def render_question_studio(*, st: Any, client: Any, user_id: str) -> None:
         st.error(f"Không tải được Ngân hàng câu hỏi: {exc}")
         return
 
+    requested_mode = st.session_state.pop("qst_requested_mode", "")
+    if requested_mode == "Soạn & chỉnh sửa" and WORKING_KEY not in st.session_state:
+        st.session_state[WORKING_KEY] = _new_working()
+
+    current_versions = [row for row in versions if int(row.get("version_number") or 0) ==
+                        int((row.get("item") or {}).get("current_version_number") or 0)]
     counts: dict[str, int] = {}
-    for row in versions:
+    for row in current_versions:
         status = str(row.get("review_status") or "UNKNOWN")
         counts[status] = counts.get(status, 0) + 1
 
     metrics = st.columns(4)
-    metrics[0].metric("Tổng version", len(versions))
-    metrics[1].metric("DRAFT", counts.get("DRAFT", 0))
-    metrics[2].metric("Cần sửa", counts.get("REVISION_REQUIRED", 0))
-    metrics[3].metric("APPROVED", counts.get("APPROVED", 0))
+    metrics[0].metric("Câu hiện tại", len(current_versions))
+    metrics[1].metric("Bản nháp", counts.get("DRAFT", 0) + counts.get("AI_PROPOSED", 0))
+    metrics[2].metric("Chờ duyệt", counts.get("PENDING_REVIEW", 0))
+    metrics[3].metric("Đã duyệt", counts.get("APPROVED", 0))
 
-    bank_tab, editor_tab, preview_tab = st.tabs(
-        ["📚 Câu hỏi của tôi", "✍️ Soạn câu hỏi", "👁️ Preview"]
-    )
+    if requested_mode == "Soạn & chỉnh sửa":
+        editor_tab, bank_tab, preview_tab = st.tabs(
+            ["✍️ Soạn & chỉnh sửa", "📖 Ngân hàng", "👁️ Xem trước"]
+        )
+        st.info("Bắt đầu nhập câu mới hoặc mở câu nháp để chỉnh sửa ngay tại đây.")
+    else:
+        bank_tab, editor_tab, preview_tab = st.tabs(
+            ["📖 Ngân hàng", "✍️ Soạn & chỉnh sửa", "👁️ Xem trước"]
+        )
 
     with bank_tab:
-        if not versions:
+        include_history = st.toggle("Hiện lịch sử phiên bản", value=False, key="qst_include_history")
+        bank_rows = versions if include_history else current_versions
+        if not bank_rows:
             st.info(
                 "Tài khoản chưa có câu hỏi Toán 6–9. "
                 "Bạn có thể tạo bản nháp làm việc mới."
@@ -792,30 +1015,33 @@ def render_question_studio(*, st: Any, client: Any, user_id: str) -> None:
             statuses = sorted(
                 {
                     str(row.get("review_status") or "")
-                    for row in versions
+                    for row in bank_rows
                     if str(row.get("review_status") or "")
                 }
             )
             status_filter = f2.selectbox(
                 "Lọc trạng thái",
                 ["Tất cả", *statuses],
+                format_func=lambda value: "Tất cả" if value == "Tất cả" else _STATUS_LABELS.get(value, value),
                 key="qst_r2b_filter_status",
             )
             types = sorted(
                 {
                     str(row.get("question_type_code") or "")
-                    for row in versions
+                    for row in bank_rows
                     if str(row.get("question_type_code") or "")
                 }
             )
             type_filter = f3.selectbox(
                 "Lọc dạng",
                 ["Tất cả", *types],
+                format_func=lambda value: "Tất cả" if value == "Tất cả" else _QUESTION_TYPE_LABELS.get(value, value),
                 key="qst_r2b_filter_type",
             )
 
             filtered = []
-            for row in versions:
+            search = st.text_input("Tìm theo mã hoặc nội dung", key="qst_search_bank").strip().casefold()
+            for row in bank_rows:
                 item = dict(row.get("item") or {})
                 if (
                     grade_filter != "Tất cả"
@@ -832,6 +1058,8 @@ def render_question_studio(*, st: Any, client: Any, user_id: str) -> None:
                     and str(row.get("question_type_code")) != type_filter
                 ):
                     continue
+                if search and search not in str((row.get("item") or {}).get("question_code", "")).casefold() and search not in str(row.get("prompt_text") or "").casefold():
+                    continue
                 filtered.append(row)
 
             st.dataframe(
@@ -840,7 +1068,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str) -> None:
                         "Mã câu": (row.get("item") or {}).get("question_code"),
                         "Lớp": (row.get("item") or {}).get("grade_level"),
                         "Version": row.get("version_number"),
-                        "Trạng thái": row.get("review_status"),
+                        "Trạng thái": _STATUS_LABELS.get(str(row.get("review_status") or ""), row.get("review_status")),
                         "Dạng": row.get("question_type_code"),
                         "Mức độ": row.get("cognitive_level_code"),
                         "Điểm": row.get("default_score"),
@@ -862,7 +1090,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str) -> None:
                     format_func=lambda version_id: (
                         f"{(lookup[version_id].get('item') or {}).get('question_code', '')}"
                         f" · v{lookup[version_id].get('version_number')}"
-                        f" · {lookup[version_id].get('review_status')}"
+                        f" · {_STATUS_LABELS.get(str(lookup[version_id].get('review_status') or ''), lookup[version_id].get('review_status'))}"
                         f" · {str(lookup[version_id].get('prompt_text') or '')[:85]}"
                     ),
                     key="qst_r2b_selected_version",
@@ -877,9 +1105,14 @@ def render_question_studio(*, st: Any, client: Any, user_id: str) -> None:
                 st.markdown("#### Nội dung")
                 st.markdown(str(row.get("prompt_text") or ""))
                 status = str(row.get("review_status") or "")
+                st.caption(f"{_STATUS_LABELS.get(status, status)} · Lớp {(row.get('item') or {}).get('grade_level')} · v{row.get('version_number')}")
                 action = st.columns(3)[0]
+                is_current_version = int(row.get("version_number") or 0) == int(
+                    (row.get("item") or {}).get("current_version_number") or 0
+                )
+                item_is_active = str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
 
-                if status in EDITABLE_STATUSES:
+                if status in EDITABLE_STATUSES and is_current_version and item_is_active:
                     if action.button(
                         "✍️ Mở để chỉnh",
                         use_container_width=True,
@@ -888,30 +1121,39 @@ def render_question_studio(*, st: Any, client: Any, user_id: str) -> None:
                         st.session_state[WORKING_KEY] = _working_from_version(
                             row, detail, as_revision=False
                         )
-                        st.success(
-                            "Đã đưa nội dung vào vùng làm việc. "
-                            "Chưa ghi thay đổi vào CSDL."
-                        )
-                elif status == "APPROVED":
+                        st.session_state["qst_requested_mode"] = "Soạn & chỉnh sửa"
+                        st.rerun()
+                elif status in {"APPROVED", "REJECTED"} and is_current_version and item_is_active:
                     if action.button(
-                        "♻️ Tạo bản sửa từ câu này",
+                        "♻️ Tạo phiên bản sửa từ câu này",
                         use_container_width=True,
                         key=f"qst_r2b_revision_{selected}",
                     ):
                         st.session_state[WORKING_KEY] = _working_from_version(
                             row, detail, as_revision=True
                         )
-                        st.success(
-                            "Đã tạo bản sửa làm việc từ APPROVED. "
-                            "Bản APPROVED gốc không thay đổi."
-                        )
+                        st.session_state["qst_requested_mode"] = "Soạn & chỉnh sửa"
+                        st.rerun()
                 else:
                     action.button(
-                        "🔒 Chỉ xem",
+                        "🔒 Câu đã lưu trữ" if not item_is_active else
+                        "🔒 Chỉ xem bản lịch sử" if not is_current_version or status in {"APPROVED", "REJECTED"} else "🔒 Chỉ xem",
                         disabled=True,
                         use_container_width=True,
                         key=f"qst_r2b_readonly_{selected}",
                     )
+
+                if status in EDITABLE_STATUSES and is_current_version and item_is_active:
+                    review_col = st.columns(3)[1]
+                    if review_col.button("Gửi duyệt", key=f"qst_submit_{selected}", use_container_width=True):
+                        try:
+                            client.rpc("submit_assessment_question_for_review", {
+                                "target_question_version_id": selected,
+                            }).execute()
+                            st.success("Đã gửi câu hỏi đi duyệt.")
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"Chưa thể gửi duyệt: {exc}. Kiểm tra đáp án, lời giải, YCCĐ và năng lực chính.")
 
                 with st.expander(
                     "Chi tiết đáp án / lời giải / liên kết",
@@ -941,12 +1183,13 @@ def render_question_studio(*, st: Any, client: Any, user_id: str) -> None:
             key="qst_r2b_new_question",
         ):
             st.session_state[WORKING_KEY] = _new_working()
-            st.success(
-                "Đã tạo vùng làm việc mới. Sang tab Soạn câu hỏi để nhập."
-            )
+            st.session_state["qst_requested_mode"] = "Soạn & chỉnh sửa"
+            st.rerun()
 
     with editor_tab:
-        _render_editor(st, client=client, versions=versions)
+        if _render_editor(st, client=client, versions=versions):
+            st.session_state[WORKING_KEY] = _new_working()
+            st.rerun()
 
     with preview_tab:
         _render_preview(

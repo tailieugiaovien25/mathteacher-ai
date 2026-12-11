@@ -16,7 +16,7 @@ from typing import Any, Callable
 _TYPE_LABELS = {
     "MULTIPLE_CHOICE": "◉ Trắc nghiệm",
     "TRUE_FALSE": "✓ Đúng / Sai",
-    "SHORT_ANSWER": "✎ Trả lời ngắn",
+    "SHORT_RESPONSE": "✎ Trả lời ngắn",
     "ESSAY": "✎ Tự luận",
 }
 _LEVEL_LABELS = {
@@ -125,7 +125,7 @@ font-weight:850;background:#edf3f7;color:#6b8091;border:1px solid #d4e1ea}
     )
     st.markdown(f'<div class="qp-selected-strip">{slots}</div>', unsafe_allow_html=True)
 
-    f1, f2, f3 = st.columns([1.7, 1, 1])
+    f1, f2, f3, f4 = st.columns([1.7, 1, 1, 1.4])
     with f1:
         search = st.text_input(
             "Tìm trong câu hỏi",
@@ -138,16 +138,27 @@ font-weight:850;background:#edf3f7;color:#6b8091;border:1px solid #d4e1ea}
     level_options = sorted({_level_label(q.get("cognitive_level_code")) for q in questions})
     with f3:
         selected_level = st.selectbox("Mức độ", ["Tất cả"] + level_options, key=f"{key}_level")
+    topic_options = sorted({
+        str(q.get("topic_code") or q.get("requirement_code") or "Chưa gắn YCCĐ")
+        for q in questions
+    })
+    with f4:
+        selected_topic = st.selectbox("Chủ đề / YCCĐ", ["Tất cả"] + topic_options,
+                                      key=f"{key}_topic")
 
     filtered: list[dict] = []
     for q in questions:
         code = str(q.get("item", {}).get("question_code", ""))
         prompt = str(q.get("prompt_text", ""))
-        if search and search not in f"{code} {prompt}".lower():
+        searchable = f"{code} {prompt} {q.get('topic_code', '')} {q.get('requirement_code', '')} {q.get('requirement_text', '')}".lower()
+        if search and search not in searchable:
             continue
         if selected_type != "Tất cả" and _type_label(q.get("question_type_code")) != selected_type:
             continue
         if selected_level != "Tất cả" and _level_label(q.get("cognitive_level_code")) != selected_level:
+            continue
+        topic = str(q.get("topic_code") or q.get("requirement_code") or "Chưa gắn YCCĐ")
+        if selected_topic != "Tất cả" and topic != selected_topic:
             continue
         filtered.append(q)
 
@@ -192,7 +203,8 @@ font-weight:850;background:#edf3f7;color:#6b8091;border:1px solid #d4e1ea}
                     f'<div class="{css_class}"><div class="qp-code">{escape(code)}</div>'
                     f'<div class="qp-prompt">{escape(short_prompt)}</div>'
                     f'<div class="qp-tags"><span class="qp-tag">{escape(qtype)}</span>'
-                    f'<span class="qp-tag qp-tag-level">{escape(level)}</span></div></div>',
+                    f'<span class="qp-tag qp-tag-level">{escape(level)}</span>'
+                    f'<span class="qp-tag">{escape(str(q.get("topic_code") or q.get("requirement_code") or "Chưa gắn YCCĐ"))}</span></div></div>',
                     unsafe_allow_html=True,
                 )
                 x, y = st.columns(2)
