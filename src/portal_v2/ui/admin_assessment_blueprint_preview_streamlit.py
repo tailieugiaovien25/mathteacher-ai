@@ -113,7 +113,7 @@ def render_auto_blueprint_suggestion(
     st: Any, *, client: Any, setting: dict[str, Any],
     saved_cells: list[dict[str, Any]]
 ) -> None:
-    """Propose matrix cells using profile and approved question evidence only."""
+    """Propose matrix cells using profile and current question bank evidence."""
     st.markdown("**Đề xuất phân bổ ma trận tự động**")
     try:
         codes = [str(code) for code in setting.get("requirement_codes") or []]
