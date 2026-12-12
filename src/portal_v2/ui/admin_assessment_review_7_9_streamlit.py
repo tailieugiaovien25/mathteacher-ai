@@ -1,4 +1,4 @@
-"""Admin review queues for submitted Mathematics questions and assembled exams."""
+"""Admin review queue for assembled Mathematics exams."""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -68,7 +68,7 @@ def render_exam_queue(st: Any, *, client: Any, reviewer_user_id: str) -> None:
         return
     if not rows:
         st.info(f"Không có bản đề Toán {grade} ở trạng thái chờ duyệt mà tài khoản này nhìn thấy.")
-        st.caption("Câu hỏi gửi duyệt xuất hiện ở mục Câu hỏi; đề chỉ xuất hiện sau khi lắp ráp và gửi duyệt bản đề.")
+        st.caption("Đề chỉ xuất hiện sau khi lắp ráp và gửi duyệt bản đề.")
         return
     if len(rows) > 200:
         st.warning("Có hơn 200 đề chờ duyệt. Đang hiển thị 200 đề mới nhất.")
