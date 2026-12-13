@@ -220,7 +220,7 @@ begin
         ) returning * into question_item;
         question_id_value := question_item.question_id;
         version_number_value := 1;
-        version_status_value := 'APPROVED';
+        version_status_value := target_initial_status;
     else
         select * into question_item
         from public.assessment_question_items item
@@ -276,9 +276,6 @@ begin
             target_estimated_minutes, target_score, target_origin_type,
             version_status_value, null, coalesce(target_metadata,'{}'::jsonb), current_user_id
         ) returning question_version_id into question_version_id_value;
-        update public.assessment_question_items item
-        set current_version_number = version_number_value
-        where item.question_id = question_id_value;
     end if;
 
     if target_question_type_code = 'MULTIPLE_CHOICE' then
