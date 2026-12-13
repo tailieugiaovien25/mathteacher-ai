@@ -19,6 +19,7 @@ def test_question_edits_create_a_new_immutable_version():
     assert "delete from public.assessment_question_options" not in sql
     assert "delete from public.assessment_question_statements" not in sql
     assert "set question_type_code = target_question_type_code" not in sql
+    assert "idempotent_status" not in sql
 
     # The current pointer must move once, after all question components and links.
     assert sql.count("current_version_number = version_number_value") == 1
