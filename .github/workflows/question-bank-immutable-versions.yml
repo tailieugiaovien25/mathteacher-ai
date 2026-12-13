@@ -1,0 +1,60 @@
+name: Question Bank Immutable Version Regression
+
+on:
+  push:
+    branches:
+      - feature/phase-8-5e-immutable-question-versions
+    paths:
+      - "supabase/migrations/20261213090000_assessment_question_immutable_versions.sql"
+      - "src/portal_v2/ui/question_studio_streamlit.py"
+      - "src/portal_v2/ui/teacher_classroom_streamlit.py"
+      - "src/tests/test_assessment_question_bank_core_v39.py"
+      - "src/tests/test_assessment_question_components_v40.py"
+      - "src/tests/test_assessment_question_reviews_v42.py"
+      - "src/tests/test_assessment_question_slots_r1.py"
+      - "src/tests/test_assessment_question_solutions_v41.py"
+      - "tests/test_assessment_question_immutable_versions_contract.py"
+      - ".github/workflows/question-bank-immutable-versions.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/20261213090000_assessment_question_immutable_versions.sql"
+      - "src/portal_v2/ui/question_studio_streamlit.py"
+      - "src/portal_v2/ui/teacher_classroom_streamlit.py"
+      - "src/tests/test_assessment_question_bank_core_v39.py"
+      - "src/tests/test_assessment_question_components_v40.py"
+      - "src/tests/test_assessment_question_reviews_v42.py"
+      - "src/tests/test_assessment_question_slots_r1.py"
+      - "src/tests/test_assessment_question_solutions_v41.py"
+      - "tests/test_assessment_question_immutable_versions_contract.py"
+      - ".github/workflows/question-bank-immutable-versions.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  question-bank-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install test runner
+        run: python -m pip install pytest==8.4.2
+      - name: Compile changed Python modules
+        run: python -m compileall -q src/portal_v2/ui/question_studio_streamlit.py src/portal_v2/ui/teacher_classroom_streamlit.py
+      - name: Run question bank regression tests
+        env:
+          PYTHONPATH: src
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: >-
+          python -m pytest -q -p no:cacheprovider
+          tests/test_assessment_question_immutable_versions_contract.py
+          src/tests/test_assessment_question_bank_core_v39.py
+          src/tests/test_assessment_question_components_v40.py
+          src/tests/test_assessment_question_reviews_v42.py
+          src/tests/test_assessment_question_slots_r1.py
+          src/tests/test_assessment_question_solutions_v41.py
