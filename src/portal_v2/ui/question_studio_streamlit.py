@@ -540,7 +540,7 @@ def _render_editor(
     status = str(working.get("source_status") or "NEW")
 
     if status in EDITABLE_STATUSES:
-        st.info("Đang chỉnh sửa câu trong ngân hàng. Bấm Lưu để thay nội dung hiện hành.")
+        st.info("Đang chỉnh sửa câu trong ngân hàng. Bấm Lưu để tạo phiên bản mới; phiên bản cũ được giữ nguyên.")
         if working.get("reactivates_archived_item"):
             st.warning(
                 "Câu này đang lưu trữ. Khi lưu thay đổi, câu sẽ được kích hoạt lại trong ngân hàng."
@@ -874,7 +874,7 @@ def _render_editor(
     source_status = str(updated.get("source_status") or "NEW")
     if source_status in EDITABLE_STATUSES:
         save_label = "Lưu thay đổi và kích hoạt lại" if updated.get("reactivates_archived_item") else "Lưu thay đổi"
-        success_message = "Đã cập nhật và kích hoạt lại câu hỏi trong ngân hàng." if updated.get("reactivates_archived_item") else "Đã thay nội dung câu hỏi hiện hành trong ngân hàng."
+        success_message = "Đã tạo phiên bản mới và kích hoạt lại câu hỏi trong ngân hàng." if updated.get("reactivates_archived_item") else "Đã tạo phiên bản mới; phiên bản trước được giữ nguyên."
     elif updated.get("origin_type") == "AI":
         save_label = "Lưu câu AI vào ngân hàng"
         success_message = "Đã lưu câu hỏi AI vào ngân hàng."
@@ -1134,6 +1134,8 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                     "Mã câu": (row.get("item") or {}).get("question_code"),
                     "Lớp": (row.get("item") or {}).get("grade_level"),
                     "Phiên bản": row.get("version_number"),
+                    "Trạng thái duyệt": row.get("review_status"),
+                    "Nguồn": row.get("origin_type"),
                     "Vòng đời": (
                         "Đang sử dụng"
                         if str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
@@ -1185,12 +1187,33 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                     "Đang sử dụng" if str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
                     else "Đã lưu trữ"
                 )
-                st.caption(f"Lớp {(row.get('item') or {}).get('grade_level')} · v{row.get('version_number')} · {lifecycle_label}")
-                action = st.columns(3)[0]
+                status_label = str(row.get("review_status") or "")
+                origin_label = str(row.get("origin_type") or "")
+                st.caption(f"Lớp {(row.get('item') or {}).get('grade_level')} · v{row.get('version_number')} · {lifecycle_label} · {status_label}")
+                actions = st.columns(3)
+                action = actions[0]
                 is_current_version = int(row.get("version_number") or 0) == int(
                     (row.get("item") or {}).get("current_version_number") or 0
                 )
                 item_is_active = str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
+
+                if is_current_version and origin_label == "AI" and status_label == "AI_PROPOSED":
+                    if actions[1].button(
+                        "✓ Giáo viên xác nhận câu AI",
+                        use_container_width=True,
+                        key=f"qst_confirm_ai_{selected}",
+                    ):
+                        try:
+                            confirmed = client.rpc(
+                                "confirm_assessment_question_version",
+                                {"target_question_version_id": selected},
+                            ).execute()
+                            if not getattr(confirmed, "data", None):
+                                raise ValueError("CSDL không xác nhận được phiên bản câu hỏi.")
+                            st.success("Đã xác nhận câu hỏi. Phiên bản này đã được khóa.")
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"Không xác nhận được câu hỏi: {exc}")
 
                 if is_current_version:
                     if action.button(
