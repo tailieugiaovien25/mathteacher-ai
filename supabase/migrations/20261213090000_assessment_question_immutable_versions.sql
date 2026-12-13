@@ -195,7 +195,7 @@ begin
                 current_user_id::text || ':content:' || (target_metadata->>'idempotency_key'), 0
             ));
             select item.question_id, version.question_version_id, version.review_status
-            into question_id_value, question_version_id_value, idempotent_status
+            into question_id_value, question_version_id_value
             from public.assessment_question_items item
             join public.assessment_question_versions version
               on version.question_id = item.question_id
