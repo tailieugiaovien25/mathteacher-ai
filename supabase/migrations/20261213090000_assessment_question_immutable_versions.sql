@@ -437,7 +437,6 @@ end;
 $phase85e$;
 
 revoke all on function public.guard_assessment_question_version_immutability() from public, anon;
-revoke all on function public.guard_assessment_question_child_immutability() from public, anon;
 
 drop trigger if exists assessment_question_versions_immutable_guard on public.assessment_question_versions;
 create trigger assessment_question_versions_immutable_guard
@@ -454,6 +453,7 @@ begin
     raise exception 'ASSESSMENT_QUESTION_COMPONENTS_IMMUTABLE';
 end;
 $phase85e$;
+revoke all on function public.guard_assessment_question_child_immutability() from public, anon;
 
 do $phase85e$
 declare table_name text;
