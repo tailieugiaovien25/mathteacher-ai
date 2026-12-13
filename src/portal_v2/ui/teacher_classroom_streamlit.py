@@ -52,12 +52,15 @@ def _question_bank(client: Any, user_id: str) -> list[dict]:
     by_id = {str(item["question_id"]): item for item in items}
     versions = _rows(_execute_classroom_read(
         client.table("assessment_question_versions")
-        .select("question_id,question_version_id,prompt_text,question_type_code,cognitive_level_code,version_number")
+        .select("question_id,question_version_id,prompt_text,question_type_code,cognitive_level_code,version_number,review_status")
         .in_("question_id", list(by_id)).limit(1000)
     ))
+    # Proposed AI questions and unconfirmed drafts are not eligible for live
+    # classroom activities. Only teacher-confirmed versions may be selected.
     current = [{**version, "item": by_id[str(version["question_id"])]}
                for version in versions if str(version["question_id"]) in by_id
                and version.get("version_number") == by_id[str(version["question_id"])].get("current_version_number")
+               and version.get("review_status") == "APPROVED"
                and by_id[str(version["question_id"])].get("lifecycle_status") == "ACTIVE"]
     if not current:
         return []
