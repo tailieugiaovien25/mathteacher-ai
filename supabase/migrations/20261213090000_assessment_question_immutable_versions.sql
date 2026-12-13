@@ -18,8 +18,8 @@ where item.question_id = version.question_id
         and review.reviewer_user_id is not null
   );
 
--- Save edits into the selected current version with strict ownership and
--- validation checks retained from the existing authoring RPC.
+-- Save edits as new immutable versions while retaining strict ownership and
+-- validation checks from the existing authoring RPC.
 create or replace function public.save_assessment_question_draft(
     target_question_id uuid,
     target_source_version_id uuid,
@@ -58,7 +58,6 @@ declare
     total_score numeric := 0;
     idx integer;
     solution_id_value uuid;
-    idempotent_status text;
     link_code text;
 begin
     if current_user_id is null then
@@ -179,8 +178,8 @@ begin
             perform pg_advisory_xact_lock(hashtextextended(
                 current_user_id::text || ':slot:' || (target_metadata->>'blueprint_slot_id'), 0
             ));
-            select item.question_id, version.question_version_id, version.review_status
-            into question_id_value, question_version_id_value, idempotent_status
+            select item.question_id, version.question_version_id
+            into question_id_value, question_version_id_value
             from public.assessment_question_items item
             join public.assessment_question_versions version
               on version.question_id = item.question_id
@@ -435,6 +434,9 @@ begin
     return new;
 end;
 $phase85e$;
+
+revoke all on function public.guard_assessment_question_version_immutability() from public, anon;
+revoke all on function public.guard_assessment_question_child_immutability() from public, anon;
 
 drop trigger if exists assessment_question_versions_immutable_guard on public.assessment_question_versions;
 create trigger assessment_question_versions_immutable_guard
