@@ -1013,14 +1013,24 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
 
     current_versions = [row for row in versions if int(row.get("version_number") or 0) ==
                         int((row.get("item") or {}).get("current_version_number") or 0)]
-    active_count = sum(
-        str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
+    approved_count = sum(
+        str(row.get("review_status") or "") == "APPROVED"
+        and str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
         for row in current_versions
     )
-    metrics = st.columns(3)
+    pending_count = sum(
+        str(row.get("review_status") or "") in {"AI_PROPOSED", "DRAFT"}
+        for row in current_versions
+    )
+    archived_count = sum(
+        str((row.get("item") or {}).get("lifecycle_status") or "") != "ACTIVE"
+        for row in current_versions
+    )
+    metrics = st.columns(4)
     metrics[0].metric("Tổng số câu", len(current_versions))
-    metrics[1].metric("Đang sử dụng", active_count)
-    metrics[2].metric("Đã lưu trữ", len(current_versions) - active_count)
+    metrics[1].metric("Đã xác nhận", approved_count)
+    metrics[2].metric("Chờ giáo viên xác nhận", pending_count)
+    metrics[3].metric("Đã lưu trữ", archived_count)
 
     editor_open = bool(st.session_state.get("qst_editor_open"))
     if requested_mode == "Soạn & chỉnh sửa":
