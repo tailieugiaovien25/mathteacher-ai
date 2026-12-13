@@ -10,6 +10,7 @@ where item.question_id = version.question_id
   and version.version_number = item.current_version_number
   and item.lifecycle_status = 'ACTIVE'
   and version.origin_type = 'AI'
+  and version.review_status = 'APPROVED'
   and not exists (
       select 1
       from public.assessment_question_reviews review
