@@ -48,6 +48,7 @@ def test_existing_teacher_approval_records_are_preserved():
     assert "and not exists (" in sql
     assert "review.decision = 'APPROVED'" in sql
     assert "review.reviewer_user_id is not null" in sql
+    assert "and version.review_status = 'APPROVED'" in sql
 
 
 def test_question_versions_and_components_are_not_mutable_by_clients():
