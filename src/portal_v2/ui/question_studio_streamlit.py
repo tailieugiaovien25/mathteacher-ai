@@ -1197,9 +1197,14 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
                 )
                 item_is_active = str((row.get("item") or {}).get("lifecycle_status") or "") == "ACTIVE"
 
-                if is_current_version and origin_label == "AI" and status_label == "AI_PROPOSED":
+                if is_current_version and status_label in {"AI_PROPOSED", "DRAFT"}:
+                    confirm_label = (
+                        "✓ Giáo viên xác nhận câu AI"
+                        if origin_label == "AI" and status_label == "AI_PROPOSED"
+                        else "✓ Giáo viên xác nhận câu hỏi"
+                    )
                     if actions[1].button(
-                        "✓ Giáo viên xác nhận câu AI",
+                        confirm_label,
                         use_container_width=True,
                         key=f"qst_confirm_ai_{selected}",
                     ):
