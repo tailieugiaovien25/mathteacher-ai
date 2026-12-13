@@ -9,7 +9,14 @@ from public.assessment_question_items item
 where item.question_id = version.question_id
   and version.version_number = item.current_version_number
   and item.lifecycle_status = 'ACTIVE'
-  and version.origin_type = 'AI';
+  and version.origin_type = 'AI'
+  and not exists (
+      select 1
+      from public.assessment_question_reviews review
+      where review.question_version_id = version.question_version_id
+        and review.decision = 'APPROVED'
+        and review.reviewer_user_id is not null
+  );
 
 -- Save edits into the selected current version with strict ownership and
 -- validation checks retained from the existing authoring RPC.
@@ -514,6 +521,16 @@ begin
     update public.assessment_question_versions
     set review_status = 'APPROVED', locked_at = now(), updated_at = now()
     where question_version_id = target_question_version_id;
+
+    insert into public.assessment_question_reviews (
+        question_version_id, reviewer_user_id, decision,
+        review_note, checklist, reviewed_at
+    ) values (
+        target_question_version_id, current_user_id, 'APPROVED',
+        'Teacher confirmation recorded from the question bank.',
+        '{}'::jsonb, now()
+    );
+
     return target_question_version_id;
 end;
 $phase85e$;
