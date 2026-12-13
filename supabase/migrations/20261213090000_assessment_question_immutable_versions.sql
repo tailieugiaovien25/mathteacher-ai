@@ -76,6 +76,9 @@ begin
     if target_origin_type = 'AI' and target_initial_status <> 'AI_PROPOSED' then
         raise exception 'AI_QUESTIONS_MUST_START_AS_PROPOSED';
     end if;
+    if target_origin_type <> 'AI' and target_initial_status <> 'DRAFT' then
+        raise exception 'NON_AI_QUESTIONS_MUST_START_AS_DRAFT';
+    end if;
 
     answer_json := case
         when jsonb_typeof(target_candidate->'answer') = 'object' then target_candidate->'answer'
