@@ -538,6 +538,23 @@ def _render_editor(
     token = str(working.get("working_token") or uuid4())
     key = f"qst_editor_{token}"
     status = str(working.get("source_status") or "NEW")
+    if status in EDITABLE_STATUSES:
+        save_label = (
+            "Lưu thay đổi và kích hoạt lại"
+            if working.get("reactivates_archived_item")
+            else "Lưu thay đổi"
+        )
+        success_message = (
+            "Đã cập nhật và kích hoạt lại câu hỏi trong ngân hàng."
+            if working.get("reactivates_archived_item")
+            else "Đã thay nội dung câu hỏi hiện hành trong ngân hàng."
+        )
+    elif working.get("origin_type") == "AI":
+        save_label = "Lưu câu hỏi"
+        success_message = "Đã lưu câu hỏi AI vào ngân hàng."
+    else:
+        save_label = "Lưu câu hỏi"
+        success_message = "Đã lưu câu hỏi vào ngân hàng."
 
     if status in EDITABLE_STATUSES:
         st.info(
@@ -553,6 +570,19 @@ def _render_editor(
             "Câu mới · bấm “Lưu câu hỏi” để lưu thẳng vào ngân hàng; "
             "không cần phê duyệt."
         )
+
+    save_requested = st.button(
+        save_label,
+        type="primary",
+        use_container_width=True,
+        disabled=not save_guard,
+        key=f"{key}_save_to_bank_top",
+    )
+    if save_guard:
+        st.caption("Nút lưu cũng có ở cuối biểu mẫu.")
+    else:
+        st.caption("Xác nhận đã rà soát nội dung ở trên để bật nút lưu.")
+    save_feedback = st.empty()
 
     left, right = st.columns([1, 2])
 
@@ -880,24 +910,21 @@ def _render_editor(
         issues.extend(additional_validator(updated))
     for issue in issues:
         st.warning(issue)
-    source_status = str(updated.get("source_status") or "NEW")
-    if source_status in EDITABLE_STATUSES:
-        save_label = "Lưu thay đổi và kích hoạt lại" if updated.get("reactivates_archived_item") else "Lưu thay đổi"
-        success_message = "Đã cập nhật và kích hoạt lại câu hỏi trong ngân hàng." if updated.get("reactivates_archived_item") else "Đã thay nội dung câu hỏi hiện hành trong ngân hàng."
-    elif updated.get("origin_type") == "AI":
-        save_label = "Lưu câu hỏi"
-        success_message = "Đã lưu câu hỏi AI vào ngân hàng."
-    else:
-        save_label = "Lưu câu hỏi"
-        success_message = "Đã lưu câu hỏi vào ngân hàng."
-
-    if st.button(
+    bottom_save_requested = st.button(
         save_label,
         type="primary",
         use_container_width=True,
         disabled=bool(issues) or not save_guard,
         key=f"{key}_save_to_bank",
-    ):
+    )
+    if save_requested or bottom_save_requested:
+        if issues:
+            save_feedback.warning(
+                "Chưa lưu được. Hoàn thiện các mục đang báo lỗi trong biểu mẫu."
+            )
+            st.divider()
+            _render_preview(st, updated)
+            return False
         try:
             response = client.rpc("save_assessment_question_draft", {
                 "target_question_id": updated.get("question_id"),
@@ -917,10 +944,10 @@ def _render_editor(
             }).execute()
             if not getattr(response, "data", None):
                 raise ValueError("CSDL không trả về mã phiên bản câu hỏi vừa lưu.")
-            st.success(success_message)
+            save_feedback.success(success_message)
             return True
         except Exception as exc:
-            st.error(f"Không lưu được câu hỏi: {exc}")
+            save_feedback.error(f"Không lưu được câu hỏi: {exc}")
 
     st.divider()
     _render_preview(st, updated)
