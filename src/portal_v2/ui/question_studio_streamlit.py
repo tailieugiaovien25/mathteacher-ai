@@ -540,13 +540,19 @@ def _render_editor(
     status = str(working.get("source_status") or "NEW")
 
     if status in EDITABLE_STATUSES:
-        st.info("Đang chỉnh sửa câu trong ngân hàng. Bấm Lưu để thay nội dung hiện hành.")
+        st.info(
+            "Đang chỉnh sửa câu trong ngân hàng. Bấm “Lưu thay đổi” để ghi đè "
+            "câu hiện tại; không cần phê duyệt."
+        )
         if working.get("reactivates_archived_item"):
             st.warning(
                 "Câu này đang lưu trữ. Khi lưu thay đổi, câu sẽ được kích hoạt lại trong ngân hàng."
             )
     else:
-        st.caption("Câu mới · bấm Lưu để thêm trực tiếp vào ngân hàng.")
+        st.caption(
+            "Câu mới · bấm “Lưu câu hỏi” để lưu thẳng vào ngân hàng; "
+            "không cần phê duyệt."
+        )
 
     left, right = st.columns([1, 2])
 
@@ -677,7 +683,10 @@ def _render_editor(
         key=f"{key}_competency",
     )
     if not requirement or not competency:
-        st.caption("Có thể lưu nháp trước; cần gắn cả YCCĐ và năng lực để gửi câu đi duyệt.")
+        st.caption(
+            "Gắn YCCĐ và năng lực để phân loại, tìm lại câu hỏi dễ hơn; "
+            "có thể bổ sung sau khi lưu."
+        )
 
     options = [dict(x) for x in (working.get("options") or [])]
     while len(options) < 4:
@@ -876,7 +885,7 @@ def _render_editor(
         save_label = "Lưu thay đổi và kích hoạt lại" if updated.get("reactivates_archived_item") else "Lưu thay đổi"
         success_message = "Đã cập nhật và kích hoạt lại câu hỏi trong ngân hàng." if updated.get("reactivates_archived_item") else "Đã thay nội dung câu hỏi hiện hành trong ngân hàng."
     elif updated.get("origin_type") == "AI":
-        save_label = "Lưu câu AI vào ngân hàng"
+        save_label = "Lưu câu hỏi"
         success_message = "Đã lưu câu hỏi AI vào ngân hàng."
     else:
         save_label = "Lưu câu hỏi"
@@ -974,7 +983,7 @@ def render_question_editor(
 
 
 def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None) -> None:
-    """Render the bank, reusable editor and review entry point."""
+    """Render the bank, reusable editor, and AI-authoring entry point."""
     if navigate is not None:
         from portal_v2.ui.assessment_workflow_ui import render_assessment_workflow_header
 
@@ -983,14 +992,17 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
             current_step="questions",
             title="Ngân hàng câu hỏi",
             description=(
-                "Tạo câu thủ công hoặc bằng AI, chỉnh sửa và lưu trực tiếp "
-                "trong ngân hàng câu hỏi."
+                "Tạo câu thủ công hoặc bằng AI: câu mới lưu thẳng vào ngân hàng; "
+                "chỉnh sửa ghi đè câu hiện tại. Không cần phê duyệt."
             ),
             navigate=navigate,
         )
     else:
         st.title("📚 Ngân hàng câu hỏi")
-        st.caption("Tạo câu thủ công hoặc bằng AI, chỉnh sửa và lưu trực tiếp trong ngân hàng câu hỏi.")
+        st.caption(
+            "Tạo câu thủ công hoặc bằng AI: câu mới lưu thẳng vào ngân hàng; "
+            "chỉnh sửa ghi đè câu hiện tại. Không cần phê duyệt."
+        )
     if navigate is not None and st.button("✨ Tạo câu theo nội dung SGK bằng AI", key="qst_open_content_ai"):
         st.session_state["qst_open_ai_content"] = True
         st.session_state["content_ai_workspace_view"] = "Soạn câu hỏi mới"
