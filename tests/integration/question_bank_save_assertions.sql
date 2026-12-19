@@ -240,6 +240,52 @@ begin
         raise exception 'ASSERTION_FAILED: direct version deletion unexpectedly succeeded';
     end if;
 
+    -- A caller-controlled transaction GUC must not grant direct write access.
+    -- The save RPC sets this GUC internally, but authenticated table privileges
+    -- must still prevent a client from inserting versions or child rows directly.
+    perform set_config('app.assessment_question_version_write', 'on', true);
+
+    if has_table_privilege(
+        'authenticated', 'public.assessment_question_versions', 'INSERT'
+    ) or has_table_privilege(
+        'authenticated', 'public.assessment_question_options', 'INSERT'
+    ) then
+        raise exception 'ASSERTION_FAILED: authenticated direct INSERT privilege remains';
+    end if;
+
+    blocked := false;
+    begin
+        insert into public.assessment_question_versions (
+            question_id, version_number, question_type_code,
+            cognitive_level_code, prompt_text, default_score,
+            origin_type, review_status, locked_at, created_by
+        ) values (
+            question_id_value, 99, 'MULTIPLE_CHOICE', 'REMEMBER',
+            'Unauthorized direct version insert', 1,
+            'HUMAN', 'APPROVED', now(), owner_id
+        );
+    exception when others then
+        blocked := true;
+    end;
+    if not blocked then
+        raise exception 'ASSERTION_FAILED: caller-set GUC bypassed version INSERT protection';
+    end if;
+
+    blocked := false;
+    begin
+        insert into public.assessment_question_options (
+            question_version_id, option_code, option_text,
+            sequence_number, is_correct
+        ) values (
+            first_version_id, 'Z', 'Unauthorized direct child insert', 5, false
+        );
+    exception when others then
+        blocked := true;
+    end;
+    if not blocked then
+        raise exception 'ASSERTION_FAILED: caller-set GUC bypassed child INSERT protection';
+    end if;
+
     -- Stale source versions must be rejected.
     blocked := false;
     begin
@@ -260,6 +306,28 @@ begin
 
     -- A different teacher cannot edit another owner's question.
     perform set_config('request.jwt.claim.sub', other_user_id::text, true);
+    -- RLS must hide another teacher's version and answer/child content.
+    select count(*) into version_count
+    from public.assessment_question_versions
+    where question_version_id = first_version_id;
+    if version_count <> 0 then
+        raise exception 'ASSERTION_FAILED: non-owner can read another teacher version';
+    end if;
+
+    select count(*) into option_count
+    from public.assessment_question_options
+    where question_version_id = first_version_id;
+    if option_count <> 0 then
+        raise exception 'ASSERTION_FAILED: non-owner can read another teacher options';
+    end if;
+
+    select count(*) into review_count
+    from public.assessment_question_answers
+    where question_version_id = first_version_id;
+    if review_count <> 0 then
+        raise exception 'ASSERTION_FAILED: non-owner can read another teacher answer';
+    end if;
+
     blocked := false;
     begin
         perform public.save_assessment_question_draft(
