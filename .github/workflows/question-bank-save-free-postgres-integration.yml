@@ -1,4 +1,5 @@
 name: Question Bank Save - Free PostgreSQL Integration
+# This workflow validates the no-approval immutable-save migration in an isolated PostgreSQL service.
 
 on:
   push:
