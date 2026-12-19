@@ -1,0 +1,107 @@
+name: Question Bank Save - Free PostgreSQL Integration (R2)
+
+on:
+  push:
+    branches:
+      - feature/question-bank-save-free-postgres-tests-r2
+    paths:
+      - "supabase/migrations/202608250004_assessment_question_bank_core.sql"
+      - "supabase/migrations/202608250005_assessment_question_components.sql"
+      - "supabase/migrations/202608250006_assessment_question_solutions.sql"
+      - "supabase/migrations/202608250007_assessment_question_reviews.sql"
+      - "supabase/migrations/202609280001_edit_owned_assessment_question_draft.sql"
+      - "supabase/migrations/20261211140000_remove_assessment_question_approval_and_edit_in_place.sql"
+      - "supabase/migrations/20261219090000_assessment_question_immutable_save_no_approval.sql"
+      - "tests/integration/question_bank_save_bootstrap.sql"
+      - "tests/integration/question_bank_save_assertions.sql"
+      - ".github/workflows/question-bank-save-free-postgres-integration-r2.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/20261219090000_assessment_question_immutable_save_no_approval.sql"
+      - "tests/integration/question_bank_save_bootstrap.sql"
+      - "tests/integration/question_bank_save_assertions.sql"
+      - ".github/workflows/question-bank-save-free-postgres-integration-r2.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: question_bank_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: question_bank_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d question_bank_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/question-bank-save-free-postgres-tests-r2
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Prepare isolated test prerequisites
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: question_bank_test_only
+          PGDATABASE: question_bank_test
+        run: psql -v ON_ERROR_STOP=1 -f tests/integration/question_bank_save_bootstrap.sql
+      - name: Apply baseline question-bank schema
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: question_bank_test_only
+          PGDATABASE: question_bank_test
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/202608250004_assessment_question_bank_core.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/202608250005_assessment_question_components.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/202608250006_assessment_question_solutions.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/202608250007_assessment_question_reviews.sql
+      - name: Apply legacy editor RPC migration for regression coverage
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: question_bank_test_only
+          PGDATABASE: question_bank_test
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/202609280001_edit_owned_assessment_question_draft.sql
+      - name: Apply current main save migration
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: question_bank_test_only
+          PGDATABASE: question_bank_test
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261211140000_remove_assessment_question_approval_and_edit_in_place.sql
+      - name: Apply immutable save migration without approval workflow
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: question_bank_test_only
+          PGDATABASE: question_bank_test
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261219090000_assessment_question_immutable_save_no_approval.sql
+      - name: Verify save, edit, version history, idempotency and ownership
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: question_bank_test_only
+          PGDATABASE: question_bank_test
+        run: psql -v ON_ERROR_STOP=1 -f tests/integration/question_bank_save_assertions.sql
