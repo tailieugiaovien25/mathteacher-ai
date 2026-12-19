@@ -127,13 +127,14 @@ begin
 
     -- Keep durable references to the original version, as exam/classroom
     -- records do. Appending a new version must not invalidate these references.
+    -- Temporary reference ledgers model exam/classroom pointers. PostgreSQL
+    -- does not allow a temporary table FK to target a permanent table, so the
+    -- assertions below explicitly verify both the stored pointer and its target.
     create temporary table test_exam_question_refs (
         question_version_id uuid not null
-            references public.assessment_question_versions(question_version_id)
     ) on commit drop;
     create temporary table test_classroom_question_refs (
         question_version_id uuid not null
-            references public.assessment_question_versions(question_version_id)
     ) on commit drop;
     insert into test_exam_question_refs values (first_version_id);
     insert into test_classroom_question_refs values (first_version_id);
