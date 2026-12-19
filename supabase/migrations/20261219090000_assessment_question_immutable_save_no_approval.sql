@@ -405,6 +405,11 @@ revoke insert on table public.assessment_question_reviews from authenticated;
 drop policy if exists assessment_question_reviews_insert_admin
 on public.assessment_question_reviews;
 
+-- Disable the obsolete in-place editor RPC; all edits must use the versioned save RPC.
+revoke all on function public.edit_owned_assessment_question_draft(uuid,jsonb)
+from public, anon, authenticated;
+
+
 
 -- Version rows are append-only. Only the SECURITY DEFINER save RPC may insert.
 create or replace function public.guard_assessment_question_version_immutability()
