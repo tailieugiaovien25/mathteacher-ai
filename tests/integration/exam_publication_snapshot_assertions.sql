@@ -168,6 +168,7 @@ $publish$;
 do $edit$
 declare v2 uuid; q uuid; old_snapshot jsonb; old_hash text;
 begin
+ q := (select question_id from test_ids);
  select snapshot_document,snapshot_hash into old_snapshot,old_hash
  from public.assessment_exam_snapshots where snapshot_id=(select snapshot_id from test_ids);
  v2 := public.save_assessment_question_draft(
