@@ -125,6 +125,22 @@ begin
         raise exception 'ASSERTION_FAILED: direct version update unexpectedly succeeded';
     end if;
 
+    -- Keep durable references to the original version, as exam/classroom
+    -- records do. Appending a new version must not invalidate these references.
+    create temporary table test_exam_question_refs (
+        question_version_id uuid not null
+            references public.assessment_question_versions(question_version_id)
+    ) on commit drop;
+    create temporary table test_classroom_question_refs (
+        question_version_id uuid not null
+            references public.assessment_question_versions(question_version_id)
+    ) on commit drop;
+    insert into test_exam_question_refs values (first_version_id);
+    insert into test_classroom_question_refs values (first_version_id);
+
+    -- Editing content must preserve an existing non-ACTIVE lifecycle state.
+    perform public.test_set_question_lifecycle(question_id_value, 'DRAFT');
+
     -- Editing creates version 2; version 1 and its child rows remain unchanged.
     second_version_id := public.save_assessment_question_draft(
         question_id_value, first_version_id, candidate_two, 8, 'MULTIPLE_CHOICE',
@@ -160,9 +176,19 @@ begin
         select 1 from public.assessment_question_items
         where question_id = question_id_value
           and current_version_number = 2
-          and lifecycle_status = 'ACTIVE'
+          and lifecycle_status = 'DRAFT'
     ) then
-        raise exception 'ASSERTION_FAILED: current version pointer did not advance';
+        raise exception 'ASSERTION_FAILED: editing unexpectedly changed lifecycle status';
+    end if;
+
+    if (select count(*) from test_exam_question_refs where question_version_id = first_version_id) <> 1
+       or (select count(*) from test_classroom_question_refs where question_version_id = first_version_id) <> 1
+       or not exists (
+           select 1 from public.assessment_question_versions
+           where question_version_id = first_version_id
+             and prompt_text = 'Tính 2 + 3.'
+       ) then
+        raise exception 'ASSERTION_FAILED: historical exam/classroom version reference was not preserved';
     end if;
 
     select count(*) into option_count
