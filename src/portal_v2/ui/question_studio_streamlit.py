@@ -539,15 +539,10 @@ def _render_editor(
     key = f"qst_editor_{token}"
     status = str(working.get("source_status") or "NEW")
     if status in EDITABLE_STATUSES:
-        save_label = (
-            "Lưu thay đổi và kích hoạt lại"
-            if working.get("reactivates_archived_item")
-            else "Lưu thay đổi"
-        )
+        save_label = "Lưu thay đổi"
         success_message = (
-            "Đã lưu phiên bản mới và kích hoạt lại câu hỏi trong ngân hàng."
-            if working.get("reactivates_archived_item")
-            else "Đã lưu phiên bản mới; phiên bản trước vẫn được giữ trong lịch sử."
+            "Đã lưu phiên bản mới; phiên bản trước vẫn được giữ trong lịch sử "
+            "và trạng thái sử dụng/lưu trữ của câu hỏi được giữ nguyên."
         )
     elif working.get("origin_type") == "AI":
         save_label = "Lưu câu hỏi"
@@ -561,10 +556,6 @@ def _render_editor(
             "Đang chỉnh sửa câu trong ngân hàng. Bấm “Lưu thay đổi” để tạo phiên bản mới; "
             "phiên bản trước vẫn được giữ trong lịch sử. Không cần phê duyệt."
         )
-        if working.get("reactivates_archived_item"):
-            st.warning(
-                "Câu này đang lưu trữ. Khi lưu thay đổi, câu sẽ được kích hoạt lại trong ngân hàng."
-            )
     else:
         st.caption(
             "Câu mới · bấm “Lưu câu hỏi” để lưu thẳng vào ngân hàng; "
