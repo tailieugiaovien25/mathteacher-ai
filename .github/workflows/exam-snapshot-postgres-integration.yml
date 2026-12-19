@@ -18,6 +18,7 @@ on:
       - "supabase/migrations/202608250011_assessment_exam_assembly_validation.sql"
       - "supabase/migrations/202608250012_assessment_exam_review_publication.sql"
       - "supabase/migrations/202608250013_assessment_exam_immutable_snapshots.sql"
+      - "supabase/migrations/20261219100000_fix_exam_publish_version_number_ambiguity.sql"
       - "supabase/migrations/202609280001_edit_owned_assessment_question_draft.sql"
       - "supabase/migrations/20261211140000_remove_assessment_question_approval_and_edit_in_place.sql"
       - "supabase/migrations/20261219090000_assessment_question_immutable_save_no_approval.sql"
@@ -84,6 +85,7 @@ jobs:
             202608250011_assessment_exam_assembly_validation.sql \
             202608250012_assessment_exam_review_publication.sql \
             202608250013_assessment_exam_immutable_snapshots.sql \
+            20261219100000_fix_exam_publish_version_number_ambiguity.sql \
             202609280001_edit_owned_assessment_question_draft.sql \
             20261211140000_remove_assessment_question_approval_and_edit_in_place.sql \
             20261219090000_assessment_question_immutable_save_no_approval.sql; do
