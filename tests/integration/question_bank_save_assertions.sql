@@ -1,0 +1,215 @@
+-- Integration test against disposable PostgreSQL only. No production connection is used.
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
+
+do $tests$
+declare
+    owner_id constant uuid := '10000000-0000-4000-8000-000000000001';
+    other_user_id constant uuid := '10000000-0000-4000-8000-000000000002';
+    first_version_id uuid;
+    retry_version_id uuid;
+    second_version_id uuid;
+    question_id_value uuid;
+    version_count integer;
+    option_count integer;
+    first_prompt text;
+    first_status text;
+    review_count integer;
+    blocked boolean;
+    candidate_one jsonb := jsonb_build_object(
+        'prompt_text', 'Tính 2 + 3.',
+        'solution_text', 'Ta có 2 + 3 = 5.',
+        'answer', jsonb_build_object('exact_answer_text', '5'),
+        'options', jsonb_build_array(
+            jsonb_build_object('option_code','A','option_text','4','is_correct',false),
+            jsonb_build_object('option_code','B','option_text','5','is_correct',true),
+            jsonb_build_object('option_code','C','option_text','6','is_correct',false),
+            jsonb_build_object('option_code','D','option_text','7','is_correct',false)
+        )
+    );
+    candidate_two jsonb := jsonb_build_object(
+        'prompt_text', 'Tính 7 + 8.',
+        'solution_text', 'Ta có 7 + 8 = 15.',
+        'answer', jsonb_build_object('exact_answer_text', '15'),
+        'options', jsonb_build_array(
+            jsonb_build_object('option_code','A','option_text','14','is_correct',false),
+            jsonb_build_object('option_code','B','option_text','15','is_correct',true),
+            jsonb_build_object('option_code','C','option_text','16','is_correct',false),
+            jsonb_build_object('option_code','D','option_text','17','is_correct',false)
+        )
+    );
+begin
+    -- AI-generated questions are saved directly as usable bank questions.
+    first_version_id := public.save_assessment_question_draft(
+        null, null, candidate_one, 8, 'MULTIPLE_CHOICE', 'REMEMBER',
+        1, 5, 'FREE-IT-001', null, null, 'AI', 'AI_PROPOSED',
+        jsonb_build_object('idempotency_key', 'free-it-ai-001')
+    );
+
+    select question_id into question_id_value
+    from public.assessment_question_versions
+    where question_version_id = first_version_id;
+
+    if not exists (
+        select 1
+        from public.assessment_question_versions
+        where question_version_id = first_version_id
+          and review_status = 'APPROVED'
+          and locked_at is not null
+    ) then
+        raise exception 'ASSERTION_FAILED: AI question is not immediately usable';
+    end if;
+
+    if not exists (
+        select 1 from public.assessment_question_items
+        where question_id = question_id_value
+          and lifecycle_status = 'ACTIVE'
+          and current_version_number = 1
+    ) then
+        raise exception 'ASSERTION_FAILED: new question is not ACTIVE/current version 1';
+    end if;
+
+    select count(*) into option_count
+    from public.assessment_question_options
+    where question_version_id = first_version_id;
+    if option_count <> 4 then
+        raise exception 'ASSERTION_FAILED: expected four options, got %', option_count;
+    end if;
+
+    select count(*) into review_count
+    from public.assessment_question_reviews
+    where question_version_id = first_version_id;
+    if review_count <> 0 then
+        raise exception 'ASSERTION_FAILED: save unexpectedly created a teacher approval record';
+    end if;
+
+    -- Repeated AI request with the same idempotency key must not duplicate the question.
+    retry_version_id := public.save_assessment_question_draft(
+        null, null, candidate_two, 8, 'MULTIPLE_CHOICE', 'UNDERSTAND',
+        1, 5, 'FREE-IT-001', null, null, 'AI', 'AI_PROPOSED',
+        jsonb_build_object('idempotency_key', 'free-it-ai-001')
+    );
+    if retry_version_id <> first_version_id then
+        raise exception 'ASSERTION_FAILED: idempotent retry created another version';
+    end if;
+
+    -- Authenticated clients cannot mutate historical version rows directly.
+    blocked := false;
+    begin
+        update public.assessment_question_versions
+        set prompt_text = 'Unauthorized direct mutation'
+        where question_version_id = first_version_id;
+    exception when others then
+        blocked := true;
+    end;
+    if not blocked then
+        raise exception 'ASSERTION_FAILED: direct version update unexpectedly succeeded';
+    end if;
+
+    -- Editing creates version 2; version 1 and its child rows remain unchanged.
+    second_version_id := public.save_assessment_question_draft(
+        question_id_value, first_version_id, candidate_two, 8, 'MULTIPLE_CHOICE',
+        'UNDERSTAND', 1, 5, 'FREE-IT-001', null, null, 'HUMAN', 'DRAFT', '{}'::jsonb
+    );
+
+    select prompt_text into first_prompt
+    from public.assessment_question_versions
+    where question_version_id = first_version_id;
+    if first_prompt <> 'Tính 2 + 3.' then
+        raise exception 'ASSERTION_FAILED: historical version content changed';
+    end if;
+
+    select count(*) into version_count
+    from public.assessment_question_versions
+    where question_id = question_id_value;
+    if version_count <> 2 then
+        raise exception 'ASSERTION_FAILED: edit did not append exactly one version';
+    end if;
+
+    if not exists (
+        select 1 from public.assessment_question_versions
+        where question_version_id = second_version_id
+          and question_id = question_id_value
+          and version_number = 2
+          and review_status = 'APPROVED'
+          and locked_at is not null
+    ) then
+        raise exception 'ASSERTION_FAILED: edited version is not immediately usable version 2';
+    end if;
+
+    if not exists (
+        select 1 from public.assessment_question_items
+        where question_id = question_id_value
+          and current_version_number = 2
+          and lifecycle_status = 'ACTIVE'
+    ) then
+        raise exception 'ASSERTION_FAILED: current version pointer did not advance';
+    end if;
+
+    select count(*) into option_count
+    from public.assessment_question_options
+    where question_version_id = first_version_id;
+    if option_count <> 4 then
+        raise exception 'ASSERTION_FAILED: old version child rows were deleted';
+    end if;
+
+    select count(*) into review_count
+    from public.assessment_question_reviews
+    where question_version_id in (first_version_id, second_version_id);
+    if review_count <> 0 then
+        raise exception 'ASSERTION_FAILED: edit created teacher approval records';
+    end if;
+
+    -- Direct deletion is also forbidden.
+    blocked := false;
+    begin
+        delete from public.assessment_question_versions
+        where question_version_id = first_version_id;
+    exception when others then
+        blocked := true;
+    end;
+    if not blocked then
+        raise exception 'ASSERTION_FAILED: direct version deletion unexpectedly succeeded';
+    end if;
+
+    -- Stale source versions must be rejected.
+    blocked := false;
+    begin
+        perform public.save_assessment_question_draft(
+            question_id_value, first_version_id, candidate_two, 8, 'MULTIPLE_CHOICE',
+            'UNDERSTAND', 1, 5, 'FREE-IT-001', null, null, 'HUMAN', 'DRAFT', '{}'::jsonb
+        );
+    exception when others then
+        if sqlerrm like '%STALE_QUESTION_VERSION%' then
+            blocked := true;
+        else
+            raise;
+        end if;
+    end;
+    if not blocked then
+        raise exception 'ASSERTION_FAILED: stale source version was accepted';
+    end if;
+
+    -- A different teacher cannot edit another owner's question.
+    perform set_config('request.jwt.claim.sub', other_user_id::text, true);
+    blocked := false;
+    begin
+        perform public.save_assessment_question_draft(
+            question_id_value, second_version_id, candidate_two, 8, 'MULTIPLE_CHOICE',
+            'UNDERSTAND', 1, 5, 'FREE-IT-001', null, null, 'HUMAN', 'DRAFT', '{}'::jsonb
+        );
+    exception when others then
+        if sqlerrm like '%OWNED_QUESTION_REQUIRED%' then
+            blocked := true;
+        else
+            raise;
+        end if;
+    end;
+    if not blocked then
+        raise exception 'ASSERTION_FAILED: non-owner edited another teacher question';
+    end if;
+end
+$tests$;
+
+rollback;
