@@ -13,6 +13,15 @@ create temporary table test_ids (
   publication_id uuid,
   snapshot_id uuid
 );
+grant all on test_ids to authenticated;
+
+-- The save RPC requires an active primary learning requirement.
+insert into public.assessment_learning_requirements(
+ requirement_code,program_code,topic_code,grade_level,requirement_text,status
+) values (
+ 'EXAM-SNAPSHOT-REQ-001','MOET-GDPT2018-MATH-THCS','M6-SH',6,
+ 'Thực hiện phép cộng số tự nhiên.','ACTIVE'
+);
 
 -- Save the first question through the production RPC as its owner.
 set local role authenticated;
@@ -45,12 +54,6 @@ reset role;
 
 -- Seed a one-cell blueprint in the isolated database. APPROVED/locked is
 -- compatibility metadata required by the existing exam assembly contract.
-insert into public.assessment_learning_requirements(
- requirement_code,program_code,topic_code,grade_level,requirement_text,status
-) values (
- 'EXAM-SNAPSHOT-REQ-001','MOET-GDPT2018-MATH-THCS','M6-SH',6,
- 'Thực hiện phép cộng số tự nhiên.','ACTIVE'
-);
 insert into public.assessment_profiles(
  profile_code,profile_name,program_code,assessment_type_code,subject_code,
  education_level,grade_min,grade_max,total_score,duration_minutes,version_number,status
@@ -165,7 +168,6 @@ $publish$;
 do $edit$
 declare v2 uuid; q uuid; old_snapshot jsonb; old_hash text;
 begin
- select question_id,question_version_1 into q,old_snapshot from test_ids;
  select snapshot_document,snapshot_hash into old_snapshot,old_hash
  from public.assessment_exam_snapshots where snapshot_id=(select snapshot_id from test_ids);
  v2 := public.save_assessment_question_draft(
