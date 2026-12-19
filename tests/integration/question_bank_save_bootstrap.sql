@@ -75,3 +75,23 @@ values
     ('10000000-0000-4000-8000-000000000001'),
     ('10000000-0000-4000-8000-000000000002')
 on conflict (id) do nothing;
+
+
+-- Test-only helper: emulate an existing DRAFT/archived lifecycle state without
+-- granting direct item UPDATE to the authenticated test role.
+create or replace function public.test_set_question_lifecycle(
+    target_question_id uuid,
+    target_lifecycle_status text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $test$
+begin
+    update public.assessment_question_items
+    set lifecycle_status = target_lifecycle_status
+    where question_id = target_question_id;
+end;
+$test$;
+grant execute on function public.test_set_question_lifecycle(uuid,text) to authenticated;
