@@ -1,0 +1,101 @@
+name: Exam Publication and Immutable Snapshot - PostgreSQL Integration
+
+on:
+  push:
+    branches: [feature/exam-snapshot-postgres-integration-r1]
+  pull_request:
+    branches: [feature/question-bank-save-free-postgres-tests-r2]
+    paths:
+      - "supabase/migrations/202608250002_assessment_curriculum_foundation.sql"
+      - "supabase/migrations/202608250003_assessment_profile_foundation.sql"
+      - "supabase/migrations/202608250004_assessment_question_bank_core.sql"
+      - "supabase/migrations/202608250005_assessment_question_components.sql"
+      - "supabase/migrations/202608250006_assessment_question_solutions.sql"
+      - "supabase/migrations/202608250007_assessment_question_reviews.sql"
+      - "supabase/migrations/202608250008_assessment_blueprint_foundation.sql"
+      - "supabase/migrations/202608250009_assessment_blueprint_reviews.sql"
+      - "supabase/migrations/202608250010_assessment_exam_assembly_foundation.sql"
+      - "supabase/migrations/202608250011_assessment_exam_assembly_validation.sql"
+      - "supabase/migrations/202608250012_assessment_exam_review_publication.sql"
+      - "supabase/migrations/202608250013_assessment_exam_immutable_snapshots.sql"
+      - "supabase/migrations/20261219100000_fix_exam_publish_version_number_ambiguity.sql"
+      - "supabase/migrations/202609280001_edit_owned_assessment_question_draft.sql"
+      - "supabase/migrations/20261211140000_remove_assessment_question_approval_and_edit_in_place.sql"
+      - "supabase/migrations/20261219090000_assessment_question_immutable_save_no_approval.sql"
+      - "tests/integration/exam_snapshot_bootstrap.sql"
+      - "tests/integration/exam_snapshot_assertions.sql"
+      - ".github/workflows/exam-snapshot-postgres-integration.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  exam-snapshot-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: exam_snapshot_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: exam_snapshot_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d exam_snapshot_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Prepare isolated auth and extension prerequisites
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: exam_snapshot_test_only
+          PGDATABASE: exam_snapshot_test
+        run: psql -v ON_ERROR_STOP=1 -f tests/integration/exam_snapshot_bootstrap.sql
+      - name: Apply curriculum, profile, question, blueprint and exam migrations
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: exam_snapshot_test_only
+          PGDATABASE: exam_snapshot_test
+        run: |
+          set -euo pipefail
+          for migration in \
+            202608250002_assessment_curriculum_foundation.sql \
+            202608250003_assessment_profile_foundation.sql \
+            202608250004_assessment_question_bank_core.sql \
+            202608250005_assessment_question_components.sql \
+            202608250006_assessment_question_solutions.sql \
+            202608250007_assessment_question_reviews.sql \
+            202608250008_assessment_blueprint_foundation.sql \
+            202608250009_assessment_blueprint_reviews.sql \
+            202608250010_assessment_exam_assembly_foundation.sql \
+            202608250011_assessment_exam_assembly_validation.sql \
+            202608250012_assessment_exam_review_publication.sql \
+            202608250013_assessment_exam_immutable_snapshots.sql \
+            20261219100000_fix_exam_publish_version_number_ambiguity.sql \
+            202609280001_edit_owned_assessment_question_draft.sql \
+            20261211140000_remove_assessment_question_approval_and_edit_in_place.sql \
+            20261219090000_assessment_question_immutable_save_no_approval.sql; do
+            psql -v ON_ERROR_STOP=1 -f "supabase/migrations/$migration"
+          done
+      - name: Verify exam assembly, publication, SHA-256, immutability and version retention
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: exam_snapshot_test_only
+          PGDATABASE: exam_snapshot_test
+        run: psql -v ON_ERROR_STOP=1 -f tests/integration/exam_snapshot_assertions.sql
