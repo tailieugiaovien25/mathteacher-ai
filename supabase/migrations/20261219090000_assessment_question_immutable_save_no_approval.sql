@@ -387,7 +387,7 @@ begin
 
     return question_version_id_value;
 end;
-$;
+$$;
 
 revoke all on function public.save_assessment_question_draft(
     uuid,uuid,jsonb,integer,text,text,numeric,numeric,text,text,text,text,text,jsonb
