@@ -1028,7 +1028,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
         st.title("📚 Ngân hàng câu hỏi")
         st.caption(
             "Tạo câu thủ công hoặc bằng AI: câu mới lưu thẳng vào ngân hàng; "
-            "chỉnh sửa ghi đè câu hiện tại. Không cần phê duyệt."
+            "chỉnh sửa tạo phiên bản mới, giữ lịch sử. Không cần phê duyệt."
         )
     if navigate is not None and st.button("✨ Tạo câu theo nội dung SGK bằng AI", key="qst_open_content_ai"):
         st.session_state["qst_open_ai_content"] = True
