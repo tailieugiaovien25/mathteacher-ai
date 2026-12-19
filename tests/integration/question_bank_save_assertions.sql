@@ -94,10 +94,26 @@ begin
         raise exception 'ASSERTION_FAILED: idempotent retry created another version';
     end if;
 
-    -- Item lifecycle and current-version pointer cannot be changed outside the save RPC.
-    if has_table_privilege('authenticated', 'public.assessment_question_items', 'UPDATE')
+    -- Item identity, lifecycle and current-version pointer can only be written by the save RPC.
+    if has_table_privilege('authenticated', 'public.assessment_question_items', 'INSERT')
+       or has_table_privilege('authenticated', 'public.assessment_question_items', 'UPDATE')
        or has_table_privilege('authenticated', 'public.assessment_question_items', 'DELETE') then
-        raise exception 'ASSERTION_FAILED: authenticated item UPDATE/DELETE privilege remains';
+        raise exception 'ASSERTION_FAILED: authenticated direct item write privilege remains';
+    end if;
+
+    blocked := false;
+    begin
+        insert into public.assessment_question_items (
+            question_code, owner_user_id, subject_code, education_level,
+            grade_level, current_version_number, lifecycle_status, metadata
+        ) values (
+            'UNAUTH-ITEM-INSERT', owner_id, 'MATH', 'THCS', 8, 0, 'ACTIVE', '{}'::jsonb
+        );
+    exception when others then
+        blocked := true;
+    end;
+    if not blocked then
+        raise exception 'ASSERTION_FAILED: direct item INSERT unexpectedly succeeded';
     end if;
 
     blocked := false;
