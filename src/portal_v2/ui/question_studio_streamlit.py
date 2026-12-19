@@ -545,9 +545,9 @@ def _render_editor(
             else "Lưu thay đổi"
         )
         success_message = (
-            "Đã cập nhật và kích hoạt lại câu hỏi trong ngân hàng."
+            "Đã lưu phiên bản mới và kích hoạt lại câu hỏi trong ngân hàng."
             if working.get("reactivates_archived_item")
-            else "Đã thay nội dung câu hỏi hiện hành trong ngân hàng."
+            else "Đã lưu phiên bản mới; phiên bản trước vẫn được giữ trong lịch sử."
         )
     elif working.get("origin_type") == "AI":
         save_label = "Lưu câu hỏi"
@@ -558,8 +558,8 @@ def _render_editor(
 
     if status in EDITABLE_STATUSES:
         st.info(
-            "Đang chỉnh sửa câu trong ngân hàng. Bấm “Lưu thay đổi” để ghi đè "
-            "câu hiện tại; không cần phê duyệt."
+            "Đang chỉnh sửa câu trong ngân hàng. Bấm “Lưu thay đổi” để tạo phiên bản mới; "
+            "phiên bản trước vẫn được giữ trong lịch sử. Không cần phê duyệt."
         )
         if working.get("reactivates_archived_item"):
             st.warning(
@@ -1020,7 +1020,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
             title="Ngân hàng câu hỏi",
             description=(
                 "Tạo câu thủ công hoặc bằng AI: câu mới lưu thẳng vào ngân hàng; "
-                "chỉnh sửa ghi đè câu hiện tại. Không cần phê duyệt."
+                "chỉnh sửa tạo phiên bản mới, giữ lịch sử. Không cần phê duyệt."
             ),
             navigate=navigate,
         )
