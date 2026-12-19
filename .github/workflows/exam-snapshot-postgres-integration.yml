@@ -2,7 +2,7 @@ name: Exam Publication and Immutable Snapshot - PostgreSQL Integration
 
 on:
   pull_request:
-    branches: [main]
+    branches: [feature/question-bank-save-free-postgres-tests-r2]
     paths:
       - "supabase/migrations/202608250002_assessment_curriculum_foundation.sql"
       - "supabase/migrations/202608250003_assessment_profile_foundation.sql"
