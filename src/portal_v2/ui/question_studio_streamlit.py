@@ -1224,7 +1224,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
 
                 if is_current_version:
                     if action.button(
-                        "✏️ Chỉnh sửa câu hỏi" if item_is_active else "♻️ Khôi phục và chỉnh sửa",
+                        "✏️ Chỉnh sửa câu hỏi" if item_is_active else "✏️ Chỉnh sửa câu đã lưu trữ",
                         use_container_width=True,
                         key=f"qst_r2b_edit_{selected}",
                     ):
