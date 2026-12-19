@@ -161,6 +161,28 @@ begin
         raise exception 'ASSERTION_FAILED: edit created teacher approval records';
     end if;
 
+    -- Authenticated users cannot call the legacy in-place editor RPC.
+    if has_function_privilege(
+        'authenticated',
+        'public.edit_owned_assessment_question_draft(uuid,jsonb)',
+        'EXECUTE'
+    ) then
+        raise exception 'ASSERTION_FAILED: legacy in-place editor RPC is still executable';
+    end if;
+
+    -- Child components are append-only too; direct update/delete is blocked.
+    blocked := false;
+    begin
+        update public.assessment_question_options
+        set option_text = 'Unauthorized child mutation'
+        where question_version_id = first_version_id and option_code = 'A';
+    exception when others then
+        blocked := true;
+    end;
+    if not blocked then
+        raise exception 'ASSERTION_FAILED: direct child update unexpectedly succeeded';
+    end if;
+
     -- Direct deletion is also forbidden.
     blocked := false;
     begin
