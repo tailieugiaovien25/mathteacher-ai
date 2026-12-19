@@ -94,6 +94,24 @@ begin
         raise exception 'ASSERTION_FAILED: idempotent retry created another version';
     end if;
 
+    -- Item lifecycle and current-version pointer cannot be changed outside the save RPC.
+    if has_table_privilege('authenticated', 'public.assessment_question_items', 'UPDATE')
+       or has_table_privilege('authenticated', 'public.assessment_question_items', 'DELETE') then
+        raise exception 'ASSERTION_FAILED: authenticated item UPDATE/DELETE privilege remains';
+    end if;
+
+    blocked := false;
+    begin
+        update public.assessment_question_items
+        set current_version_number = 999, lifecycle_status = 'RETIRED'
+        where question_id = question_id_value;
+    exception when others then
+        blocked := true;
+    end;
+    if not blocked then
+        raise exception 'ASSERTION_FAILED: direct item mutation unexpectedly succeeded';
+    end if;
+
     -- Authenticated clients cannot mutate historical version rows directly.
     blocked := false;
     begin
