@@ -396,6 +396,12 @@ grant execute on function public.save_assessment_question_draft(
     uuid,uuid,jsonb,integer,text,text,numeric,numeric,text,text,text,text,text,jsonb
 ) to authenticated;
 
+-- Prevent authenticated clients from bypassing the save RPC by changing the
+-- question's lifecycle/current-version pointer or physically deleting its item.
+-- The SECURITY DEFINER save RPC remains the only writer for item rows.
+revoke update, delete on table public.assessment_question_items
+from public, anon, authenticated;
+
 -- Keep historical review records readable, but disable new question decisions.
 drop trigger if exists assessment_question_reviews_apply_decision
 on public.assessment_question_reviews;
