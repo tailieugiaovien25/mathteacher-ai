@@ -1,6 +1,7 @@
 -- End-to-end exam publication + immutable snapshot test. Disposable PostgreSQL only.
 begin;
 create temporary table test_ids(key text primary key, value uuid not null) on commit drop;
+grant all on test_ids to authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true);
 
 -- One grade-6 learning requirement anchors the single blueprint cell.
