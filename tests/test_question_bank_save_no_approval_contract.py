@@ -52,3 +52,23 @@ def test_question_studio_explains_version_history_not_in_place_overwrite():
     source = QUESTION_STUDIO.read_text(encoding="utf-8")
     assert "tạo phiên bản mới" in source
     assert "ghi đè câu hiện tại" not in source
+
+
+
+def test_versioned_edit_preserves_question_lifecycle_and_history_references():
+    migration = MIGRATION.read_text(encoding="utf-8")
+    assertions = (ROOT / "tests/integration/question_bank_save_assertions.sql").read_text(
+        encoding="utf-8"
+    )
+    update_block = migration.split(
+        "-- Publish the new current pointer only after every component and link exists.",
+        1,
+    )[1].split("return question_version_id_value;", 1)[0]
+
+    assert "lifecycle_status = 'ACTIVE'" not in update_block
+    assert "current_version_number = version_number_value" in update_block
+    assert "test_set_question_lifecycle(question_id_value, 'DRAFT')" in assertions
+    assert "lifecycle_status = 'DRAFT'" in assertions
+    assert "test_exam_question_refs" in assertions
+    assert "test_classroom_question_refs" in assertions
+    assert "historical exam/classroom version reference was not preserved" in assertions
