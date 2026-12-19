@@ -381,7 +381,8 @@ begin
     set question_code = trim(target_question_code),
         grade_level = target_grade_level,
         education_level = 'THCS',
-        lifecycle_status = 'ACTIVE',
+        -- Editing content must not implicitly restore an archived/DRAFT item.
+        -- Lifecycle changes require a separate explicit lifecycle operation.
         current_version_number = version_number_value
     where item.question_id = question_id_value;
 
