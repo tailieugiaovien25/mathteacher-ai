@@ -10,6 +10,7 @@ on:
       - "supabase/migrations/202608250005_assessment_question_components.sql"
       - "supabase/migrations/202608250006_assessment_question_solutions.sql"
       - "supabase/migrations/202608250007_assessment_question_reviews.sql"
+      - "supabase/migrations/202609280001_edit_owned_assessment_question_draft.sql"
       - "supabase/migrations/20261211140000_remove_assessment_question_approval_and_edit_in_place.sql"
       - "supabase/migrations/20261219090000_assessment_question_immutable_save_no_approval.sql"
       - "tests/integration/question_bank_save_bootstrap.sql"
@@ -73,6 +74,14 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/202608250005_assessment_question_components.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/202608250006_assessment_question_solutions.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/202608250007_assessment_question_reviews.sql
+      - name: Apply legacy editor RPC migration for regression coverage
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: question_bank_test_only
+          PGDATABASE: question_bank_test
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/202609280001_edit_owned_assessment_question_draft.sql
       - name: Apply current main save migration
         env:
           PGHOST: localhost
