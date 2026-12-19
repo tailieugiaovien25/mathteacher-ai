@@ -7,6 +7,7 @@ end
 $roles$;
 create schema if not exists auth;
 create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
 create table if not exists auth.users(id uuid primary key);
 insert into auth.users(id) values
  ('10000000-0000-4000-8000-000000000001'),
