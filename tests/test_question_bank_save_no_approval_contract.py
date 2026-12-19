@@ -41,9 +41,11 @@ def test_question_versions_and_children_are_append_only():
 
 
 def test_all_question_authoring_surfaces_use_the_save_rpc():
-    for path in (QUESTION_STUDIO, CONTENT_EDITOR, AI_DRAFTS):
+    for path in (QUESTION_STUDIO, CONTENT_EDITOR):
         source = path.read_text(encoding="utf-8")
         assert 'rpc("save_assessment_question_draft"' in source
+    ai_source = AI_DRAFTS.read_text(encoding="utf-8")
+    assert "render_question_editor(" in ai_source
 
 
 def test_question_studio_explains_version_history_not_in_place_overwrite():
