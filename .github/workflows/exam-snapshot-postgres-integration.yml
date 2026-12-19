@@ -1,6 +1,8 @@
 name: Exam Publication and Immutable Snapshot - PostgreSQL Integration
 
 on:
+  push:
+    branches: [feature/exam-snapshot-postgres-integration-r1]
   pull_request:
     branches: [feature/question-bank-save-free-postgres-tests-r2]
     paths:
