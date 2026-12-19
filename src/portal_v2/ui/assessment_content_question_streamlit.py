@@ -599,7 +599,7 @@ def _render_edit_content_question(st: Any, client: Any, version: dict,
                 "target_metadata": metadata,
             }).execute()
             st.session_state.pop("content_edit_version", None)
-            st.success("Đã cập nhật câu hỏi trong ngân hàng.")
+            st.success("Đã lưu phiên bản mới; phiên bản trước vẫn được giữ trong lịch sử ngân hàng.")
             st.rerun()
         except Exception as exc:
             st.error(f"Không lưu được câu hỏi: {exc}")

@@ -539,15 +539,10 @@ def _render_editor(
     key = f"qst_editor_{token}"
     status = str(working.get("source_status") or "NEW")
     if status in EDITABLE_STATUSES:
-        save_label = (
-            "Lưu thay đổi và kích hoạt lại"
-            if working.get("reactivates_archived_item")
-            else "Lưu thay đổi"
-        )
+        save_label = "Lưu thay đổi"
         success_message = (
-            "Đã cập nhật và kích hoạt lại câu hỏi trong ngân hàng."
-            if working.get("reactivates_archived_item")
-            else "Đã thay nội dung câu hỏi hiện hành trong ngân hàng."
+            "Đã lưu phiên bản mới; phiên bản trước vẫn được giữ trong lịch sử "
+            "và trạng thái sử dụng/lưu trữ của câu hỏi được giữ nguyên."
         )
     elif working.get("origin_type") == "AI":
         save_label = "Lưu câu hỏi"
@@ -558,13 +553,9 @@ def _render_editor(
 
     if status in EDITABLE_STATUSES:
         st.info(
-            "Đang chỉnh sửa câu trong ngân hàng. Bấm “Lưu thay đổi” để ghi đè "
-            "câu hiện tại; không cần phê duyệt."
+            "Đang chỉnh sửa câu trong ngân hàng. Bấm “Lưu thay đổi” để tạo phiên bản mới; "
+            "phiên bản trước vẫn được giữ trong lịch sử. Không cần phê duyệt."
         )
-        if working.get("reactivates_archived_item"):
-            st.warning(
-                "Câu này đang lưu trữ. Khi lưu thay đổi, câu sẽ được kích hoạt lại trong ngân hàng."
-            )
     else:
         st.caption(
             "Câu mới · bấm “Lưu câu hỏi” để lưu thẳng vào ngân hàng; "
@@ -1020,7 +1011,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
             title="Ngân hàng câu hỏi",
             description=(
                 "Tạo câu thủ công hoặc bằng AI: câu mới lưu thẳng vào ngân hàng; "
-                "chỉnh sửa ghi đè câu hiện tại. Không cần phê duyệt."
+                "chỉnh sửa tạo phiên bản mới, giữ lịch sử. Không cần phê duyệt."
             ),
             navigate=navigate,
         )
@@ -1028,7 +1019,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
         st.title("📚 Ngân hàng câu hỏi")
         st.caption(
             "Tạo câu thủ công hoặc bằng AI: câu mới lưu thẳng vào ngân hàng; "
-            "chỉnh sửa ghi đè câu hiện tại. Không cần phê duyệt."
+            "chỉnh sửa tạo phiên bản mới, giữ lịch sử. Không cần phê duyệt."
         )
     if navigate is not None and st.button("✨ Tạo câu theo nội dung SGK bằng AI", key="qst_open_content_ai"):
         st.session_state["qst_open_ai_content"] = True
@@ -1233,7 +1224,7 @@ def render_question_studio(*, st: Any, client: Any, user_id: str, navigate=None)
 
                 if is_current_version:
                     if action.button(
-                        "✏️ Chỉnh sửa câu hỏi" if item_is_active else "♻️ Khôi phục và chỉnh sửa",
+                        "✏️ Chỉnh sửa câu hỏi" if item_is_active else "✏️ Chỉnh sửa câu đã lưu trữ",
                         use_container_width=True,
                         key=f"qst_r2b_edit_{selected}",
                     ):
