@@ -72,3 +72,72 @@ def test_versioned_edit_preserves_question_lifecycle_and_history_references():
     assert "test_exam_question_refs" in assertions
     assert "test_classroom_question_refs" in assertions
     assert "historical exam/classroom version reference was not preserved" in assertions
+
+
+
+def test_exam_publication_rechecks_active_question_lifecycle_and_locked_version():
+    publication = (
+        ROOT
+        / "supabase"
+        / "migrations"
+        / "202608250012_assessment_exam_review_publication.sql"
+    ).read_text(encoding="utf-8")
+    publishability = publication.split(
+        "create or replace function\npublic.assessment_exam_content_is_publishable(",
+        1,
+    )[1].split("$$;", 1)[0]
+
+    assert "question_version.review_status" in publishability
+    assert "question_version.locked_at is null" in publishability
+    assert "question.lifecycle_status" in publishability
+    assert "question.lifecycle_status\n                            is distinct from 'ACTIVE'" in publishability
+
+
+def test_published_exam_snapshot_is_complete_hashed_and_immutable():
+    exam_schema = (
+        ROOT
+        / "supabase"
+        / "migrations"
+        / "202608250010_assessment_exam_assembly_foundation.sql"
+    ).read_text(encoding="utf-8")
+    snapshots = (
+        ROOT
+        / "supabase"
+        / "migrations"
+        / "202608250013_assessment_exam_immutable_snapshots.sql"
+    ).read_text(encoding="utf-8")
+
+    assert "question_version_id uuid not null" in exam_schema
+    assert "on delete restrict" in exam_schema.split(
+        "question_version_id uuid not null", 1
+    )[1].split("display_number", 1)[0]
+
+    assert "'prompt_text'" in snapshots
+    assert "'options'" in snapshots
+    assert "'answer'" in snapshots
+    assert "'solutions'" in snapshots
+    assert "extensions.digest(" in snapshots
+    assert "'sha256'" in snapshots
+    assert "Published assessment exam snapshots are immutable." in snapshots
+    assert "before update or delete" in snapshots.lower()
+
+
+def test_question_lifecycle_change_can_block_future_exam_publication_but_not_rewrite_snapshot():
+    publication = (
+        ROOT
+        / "supabase"
+        / "migrations"
+        / "202608250012_assessment_exam_review_publication.sql"
+    ).read_text(encoding="utf-8")
+    snapshots = (
+        ROOT
+        / "supabase"
+        / "migrations"
+        / "202608250013_assessment_exam_immutable_snapshots.sql"
+    ).read_text(encoding="utf-8")
+
+    assert "question.lifecycle_status" in publication
+    assert "is distinct from 'ACTIVE'" in publication
+    assert "snapshot_document jsonb not null" in snapshots
+    assert "snapshot_hash text not null" in snapshots
+    assert "before update or delete" in snapshots.lower()
