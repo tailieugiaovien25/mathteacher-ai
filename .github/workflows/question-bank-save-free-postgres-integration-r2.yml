@@ -12,6 +12,10 @@ on:
       - "supabase/migrations/202609280001_edit_owned_assessment_question_draft.sql"
       - "supabase/migrations/20261211140000_remove_assessment_question_approval_and_edit_in_place.sql"
       - "supabase/migrations/20261219090000_assessment_question_immutable_save_no_approval.sql"
+      - "src/portal_v2/ui/question_studio_streamlit.py"
+      - "src/portal_v2/ui/assessment_content_question_streamlit.py"
+      - "src/portal_v2/ui/assessment_ai_question_drafts_streamlit.py"
+      - "tests/test_question_bank_save_no_approval_contract.py"
       - "tests/integration/question_bank_save_bootstrap.sql"
       - "tests/integration/question_bank_save_assertions.sql"
       - ".github/workflows/question-bank-save-free-postgres-integration-r2.yml"
@@ -53,6 +57,26 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client
+      - name: Install Python regression dependencies
+        run: python -m pip install pytest==8.4.2 python-docx==1.2.0
+      - name: Compile question authoring UI modules
+        run: >-
+          python -m compileall -q
+          src/portal_v2/ui/question_studio_streamlit.py
+          src/portal_v2/ui/assessment_content_question_streamlit.py
+          src/portal_v2/ui/assessment_ai_question_drafts_streamlit.py
+      - name: Run question-bank Python regression and contract tests
+        env:
+          PYTHONPATH: src
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: >-
+          python -m pytest -q -p no:cacheprovider
+          tests/test_question_bank_save_no_approval_contract.py
+          src/tests/test_assessment_question_bank_core_v39.py
+          src/tests/test_assessment_question_components_v40.py
+          src/tests/test_assessment_question_reviews_v42.py
+          src/tests/test_assessment_question_slots_r1.py
+          src/tests/test_assessment_question_solutions_v41.py
       - name: Prepare isolated test prerequisites
         env:
           PGHOST: localhost
