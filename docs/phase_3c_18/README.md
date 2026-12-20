@@ -42,3 +42,10 @@ Status: PREPARATION ONLY. No SQL has been applied to any Supabase project.
 
 ## Source compatibility warning
 The source migration `20261211140000_remove_assessment_question_approval_and_edit_in_place.sql` currently implements edit-in-place behavior despite its workflow changes. It must not be replayed as a shortcut. The deployed/live schema must be independently inspected before compatibility decisions are finalized.
+
+## Audit and design reports
+- `PHASE_3C_19_source_migration_audit.md`: source migration, live function definition and ACL reconciliation.
+- `PHASE_3C_20_unified_writer_and_consumption_design.md`: canonical immutable writer and consumer design.
+- `PHASE_3C_21_runtime_callsite_and_sandbox_test_audit.md`: current-main callsites, lesson/classroom consumer inventory, runtime-log limitations, sandbox bootstrap and test matrix.
+
+Latest status: PHASE 3C.21 audit complete; implementation remains NOT READY. No production or sandbox SQL has been executed.
