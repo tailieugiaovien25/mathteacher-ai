@@ -78,3 +78,7 @@ Latest status: PHASE 3C.27 design/static source review complete. No database obj
 - `PHASE_3C_28_immutable_writer_and_canonical_payload_audit.md`: re-fetched and inspected the current writer plus question component/solution DDL. Confirms the mutable edit path and identifies unresolved candidate-field, canonicalization, authorization and RPC compatibility contracts. The complete immutable writer and digest implementation are intentionally blocked rather than guessed.
 
 Latest status: PHASE 3C.28 source/contract audit complete; complete writer body and canonicalizer remain NOT READY pending a read-only inventory of all UI/AI candidate payload builders and consumer contracts. No database or application changes were made.
+
+- `PHASE_3C_29_question_save_callsite_payload_inventory.md`: inspected the shared Question Studio RPC path, blueprint-slot AI authoring, content-AI normalization and the direct content-question edit RPC. Records normalized candidate fields, metadata, call arguments and lossy edit-roundtrip gaps. The inspected authoring paths are inventoried; repository-wide dynamic caller completeness is not yet proven.
+
+Latest status: PHASE 3C.29 authoring-path payload inventory complete. Lossless edit round-trip, semantic metadata allowlist and complete caller/deployed-revision inventory remain open. No source code or database changes were made.
