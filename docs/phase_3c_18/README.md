@@ -60,3 +60,8 @@ Latest status: PHASE 3C.22 design complete; no schema, extension, Auth identity 
 Latest status: PHASE 3C.23 draft preparation partial; executable bootstrap remains NOT READY pending complete dependency closure and consumer fixture audit.
 
 - `PHASE_3C_24_dependency_closure_and_bootstrap_review.md`: source-family dependency review for question core, blueprint, classroom and exam consumers. Exam dependency closure remains NOT READY; no SQL was executed.
+
+- `PHASE_3C_25_question_bank_blueprint_dependency_and_immutable_writer_design.md`: pinned Question Bank + Blueprint dependency map, canonical immutable save contract, operation-ledger design, static-review findings, blockers and required tests.
+- `drafts/20261220180000_question_bank_blueprint_immutable_bootstrap.sql.template`: fail-closed, review-only SQL template. It deliberately raises an exception if run and is not an executable migration.
+
+Latest status: PHASE 3C.25 design package committed to the working branch. Question Bank + Blueprint source families are mapped; a fresh schema/ACL snapshot is still required before an executable migration can be authored. No SQL was executed and no database state changed.
