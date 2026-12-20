@@ -1,0 +1,91 @@
+-- PHASE 3C.23 — read-only schema contract test template
+-- NOT a migration. Do not place under supabase/migrations.
+-- Run only against the approved sandbox AFTER the reviewed bootstrap is installed.
+-- This file performs catalog reads and raises exceptions; it does not write rows.
+
+begin;
+
+do $phase_3c_23$
+declare
+    required_tables text[] := array[
+        'portal_roles',
+        'teacher_profiles',
+        'assessment_curriculum_programs',
+        'assessment_curriculum_topics',
+        'assessment_learning_requirements',
+        'assessment_mathematical_competencies',
+        'assessment_requirement_competency_links',
+        'assessment_regulatory_documents',
+        'assessment_types',
+        'assessment_question_types',
+        'assessment_cognitive_levels',
+        'assessment_profiles',
+        'assessment_profile_sections',
+        'assessment_profile_level_allocations',
+        'assessment_profile_regulatory_links',
+        'assessment_question_items',
+        'assessment_question_versions',
+        'assessment_question_options',
+        'assessment_question_statements',
+        'assessment_question_requirement_links',
+        'assessment_question_competency_links',
+        'assessment_question_answers',
+        'assessment_question_solutions',
+        'assessment_question_scoring_steps',
+        'assessment_question_reviews'
+    ];
+    table_name text;
+    missing text[] := array[]::text[];
+    rls_disabled text[] := array[]::text[];
+    required_functions text[] := array[
+        'current_user_is_portal_admin()',
+        'current_user_owns_assessment_question(uuid)',
+        'assessment_question_version_is_editable(uuid)',
+        'assessment_question_version_is_visible(uuid)',
+        'set_assessment_question_updated_at()',
+        'save_assessment_question_draft(uuid,uuid,jsonb,integer,text,text,numeric,numeric,text,text,text,text,text,jsonb)'
+    ];
+    function_identity text;
+begin
+    foreach table_name in array required_tables loop
+        if to_regclass(format('public.%I', table_name)) is null then
+            missing := array_append(missing, table_name);
+        else
+            if not exists (
+                select 1
+                from pg_class c
+                join pg_namespace n on n.oid = c.relnamespace
+                where n.nspname = 'public'
+                  and c.relname = table_name
+                  and c.relrowsecurity = true
+            ) then
+                rls_disabled := array_append(rls_disabled, table_name);
+            end if;
+        end if;
+    end loop;
+
+    if cardinality(missing) > 0 then
+        raise exception 'PHASE_3C_23_MISSING_TABLES: %', array_to_string(missing, ', ');
+    end if;
+
+    if cardinality(rls_disabled) > 0 then
+        raise exception 'PHASE_3C_23_RLS_DISABLED: %', array_to_string(rls_disabled, ', ');
+    end if;
+
+    foreach function_identity in array required_functions loop
+        if to_regprocedure('public.' || function_identity) is null then
+            raise exception 'PHASE_3C_23_MISSING_FUNCTION: %', function_identity;
+        end if;
+    end loop;
+
+    if not exists (
+        select 1 from pg_extension e where e.extname = 'pgcrypto'
+    ) then
+        raise exception 'PHASE_3C_23_PGCRYPTO_NOT_INSTALLED';
+    end if;
+
+    raise notice 'PHASE_3C_23_SCHEMA_CONTRACT_PASS: tables, RLS flags, required functions, pgcrypto';
+end
+$phase_3c_23$;
+
+rollback;
