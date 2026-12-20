@@ -1,0 +1,101 @@
+/*
+PHASE 3C.18 — IMMUTABLE QUESTION SAVE MIGRATION TEMPLATE
+STATUS: NOT EXECUTABLE — DESIGN SCAFFOLD ONLY
+DO NOT MOVE INTO supabase/migrations OR APPLY THIS FILE.
+
+Target sandbox ref: dvexohzbrpsxakfcqkkg
+Production ref (MUST NOT TARGET): untfrsdjedtybhsnsdqc
+
+This template intentionally contains no DDL/DML. Exact table definitions,
+constraints, trigger behavior, grants, RLS policies, and UI RPC response
+contracts must be re-fetched from the isolated sandbox and current source
+before executable SQL is authored.
+
+Planned migration units (each to be reviewed independently):
+
+M00 — Preflight and baseline
+  - Assert the connected database is the disposable sandbox.
+  - Capture row counts and exact version/reference integrity.
+  - Abort if production project identity is detected.
+  - No destructive operations.
+
+M01 — Idempotency ledger
+  - Private schema/table.
+  - Unique actor + idempotency key.
+  - Canonical payload fingerprint.
+  - Same key + same payload returns original result.
+  - Same key + different payload raises QUESTION_IDEMPOTENCY_CONFLICT.
+
+M02 — Canonical immutable save core
+  - Create -> version 1.
+  - Edit -> append N+1.
+  - Lock parent question row FOR UPDATE.
+  - Verify authenticated owner and source version after acquiring lock.
+  - Reject stale source with STALE_QUESTION_VERSION.
+  - Insert new version and all child rows transactionally.
+  - Update current_version_number only after all validation/inserts succeed.
+  - Any error rolls back the entire operation.
+
+M03 — Compatibility wrapper
+  - Match the exact current UI RPC argument and return contract.
+  - Delegate to the canonical core only.
+  - No independent version or child-row write implementation.
+
+M04 — Writer convergence
+  - Question Studio and Content Question route through canonical core.
+  - AI question flow uses the shared save path.
+  - Content and blueprint-slot wrappers delegate to canonical core.
+  - Idempotency scope includes trusted source/slot context.
+
+M05 — Immutable enforcement
+  - Prevent UPDATE/DELETE of published historical versions and their children.
+  - Keep any narrowly defined mutable metadata separate from immutable content.
+  - Tighten grants/RLS only after every writer has migrated and tests pass.
+
+M06 — Question-review retirement
+  - Retire only question-level human review submission/decision workflow.
+  - Preserve historical review rows.
+  - Preserve blueprint review and exam publication governance.
+  - Remove stale UI routes/policies/triggers/grants in a coordinated release.
+
+M07 — Postflight reconciliation
+  - Verify version count/pointers and all exam/classroom references.
+  - Verify no historical version/child row changed or disappeared.
+  - Verify immediate bank usability without teacher approval.
+
+Required error contract to preserve/standardize:
+AUTHENTICATION_REQUIRED
+QUESTION_NOT_OWNED
+SOURCE_VERSION_REQUIRED
+SOURCE_VERSION_NOT_FOUND
+STALE_QUESTION_VERSION
+QUESTION_CONTENT_INVALID
+QUESTION_ANSWER_INVALID
+QUESTION_SCORE_INVALID
+QUESTION_GRADE_MISMATCH
+QUESTION_ALIGNMENT_INVALID
+QUESTION_IDEMPOTENCY_CONFLICT
+QUESTION_CODE_CONFLICT
+QUESTION_SAVE_RETRYABLE
+
+SECURITY REQUIREMENTS:
+- Prefer SECURITY INVOKER.
+- If SECURITY DEFINER is proven unavoidable, isolate it in a non-exposed schema,
+  set search_path='', schema-qualify all objects, check auth.uid() and ownership,
+  and explicitly revoke PUBLIC/anon EXECUTE before granting the minimum role.
+- Never put secrets in SQL, migrations, logs, or repository files.
+- Do not rely on user_metadata for authorization.
+- Every exposed table must have appropriate RLS; policies must encode ownership,
+  not merely TO authenticated.
+
+STOP CONDITIONS:
+- Any schema mismatch.
+- Any unexpected existing data in the sandbox.
+- Any unresolved production identity check.
+- Any unexplained row-count/reference discrepancy.
+- Any test that mutates an earlier version or historical reference.
+- Any attempt to use production credentials or production connection string.
+
+No SQL statements are supplied here by design. This file is a gated implementation
+outline, not a runnable migration.
+*/
