@@ -190,3 +190,69 @@ Recommended test layers:
 ## 10. Updated readiness assessment
 
 The exact direct UI compatibility signature is now known, and the principal admin/ownership helper dependencies are identified. Remaining work before writing an executable bootstrap is to inspect the full bodies and grants for all component/solution helper functions and triggers, verify the complete auth/JWT test approach, and trace any additional writer functions outside the shared editor (including blueprint-slot and content-question creation RPCs). No database writes or SQL execution were performed in this follow-up.
+
+
+## 11. PHASE 3C.19 follow-up — component/solution helper ACLs and writer semantics
+
+The component and solution migrations were re-read in full, including policy loops and trigger definitions.
+
+### Component migration `202608250005_assessment_question_components.sql`
+
+- `assessment_question_version_is_visible(uuid)` is SQL/STABLE/SECURITY DEFINER with `search_path = ''`. It permits visibility to the owner or an active portal admin through `current_user_is_portal_admin()`. PUBLIC execute is revoked; `authenticated` execute is granted.
+- `validate_assessment_question_component_type()` is a SECURITY DEFINER trigger function with an empty search_path. It rejects options unless the parent version is `MULTIPLE_CHOICE`, and statements unless it is `TRUE_FALSE`. It is attached BEFORE INSERT OR UPDATE to options and statements.
+- Component/link tables have RLS enabled; anon table privileges are revoked; authenticated receives SELECT/INSERT/UPDATE/DELETE. Policies authorize SELECT through the visibility helper and mutations through `assessment_question_version_is_editable(uuid)`.
+- The migration creates one-correct-option (partial unique), one-primary-requirement (partial unique), and one-primary-competency (partial unique) indexes, plus ordering and lookup indexes.
+- Four child tables receive updated-at triggers using `set_assessment_question_updated_at()`.
+- The policies permit child UPDATE and DELETE on editable versions. This is compatible with the legacy mutable-draft model, but it is not itself an immutable-version enforcement layer. The canonical writer must create a fresh version and its children rather than rely on these policies to prevent mutation.
+
+### Solution migration `202608250006_assessment_question_solutions.sql`
+
+- `validate_assessment_question_answer_mode()` is a SECURITY DEFINER trigger function with an empty search_path. It compares the answer row's `answer_mode` against the answer mode from the question-type catalog and is attached BEFORE INSERT OR UPDATE to answers.
+- `assessment_question_scoring_total_matches(uuid)` is SQL/STABLE/SECURITY DEFINER with an empty search_path. PUBLIC execute is revoked and authenticated execute is granted. It checks each solution's scoring-step sum against the question's default score.
+- Answers, solutions and scoring-step tables have RLS enabled; anon table privileges are revoked; authenticated receives SELECT/INSERT/UPDATE/DELETE. SELECT uses the visibility helper; mutations use the editable-version helper.
+- The migration enforces one primary solution through a partial unique index, uniqueness of solution codes/sequences and scoring-step codes/sequences, and a composite FK tying each scoring step to the same solution/version pair.
+- These constraints and triggers are part of the canonical question data contract and must be included in sandbox schema tests. The scoring-total helper returns true when no mismatching grouped scoring total exists; the separate readiness function determines whether scoring steps are required for a question type.
+
+### Trigger function ACL interpretation
+
+The two validation functions above are trigger-only functions in the inspected source; the migrations do not add explicit PUBLIC revokes for them. Their direct EXECUTE ACL should be checked in the sandbox catalog, but they must not be called as ordinary RPC endpoints. The business operation is performed by table triggers during insert/update. Any later hardening of their ACLs must be tested against trigger invocation and must not weaken validation.
+
+### Exact behavior of `save_assessment_question_draft(...)` in `20261211105631`
+
+The complete body confirms these points:
+
+- It is SECURITY INVOKER with an empty search_path, requires `auth.uid()`, validates candidate JSON, grade range 6–9, question type, origin and initial status, and checks active curriculum/competency references when supplied.
+- AI-origin records must start with `AI_PROPOSED`; the function explicitly rejects another initial status for AI questions.
+- It supports idempotency lookup for AI content using either `blueprint_slot_id` or `idempotency_key`, protected by a transaction-scoped advisory lock. A matching current record in APPROVED/PENDING_REVIEW/RETIRED is returned as-is; otherwise the matched editable record becomes the target for the subsequent save path.
+- It locks the owned question item and source version, verifies that the source version is current, and raises `STALE_QUESTION_VERSION` for an old version.
+- For an editable DRAFT/AI_PROPOSED/REVISION_REQUIRED version, it reuses the same version ID and updates that version row; it then deletes and reinserts all child data. For a locked APPROVED/REJECTED source, it inserts a later version number.
+- New question items are created with lifecycle ACTIVE and current version initially 0, then the version is inserted and the pointer is advanced.
+- It writes answer, primary solution, optional scoring steps, requirement links and competency links in the same function transaction.
+- The function revokes PUBLIC execute and grants execute to authenticated, while SECURITY INVOKER means table RLS remains part of the security boundary.
+
+**Important consequence:** the stale-version check and advisory-lock idempotency behavior are useful requirements to preserve, but do not make this function immutable. In particular, an AI retry can resolve to an existing editable version and mutate it in place. The replacement must preserve retry safety while creating a new immutable version only when the requested operation represents a new edit, and must define how exact retries return the original result without a second version.
+
+### Classroom consumer constraints confirmed from source
+
+Migration `20261211110815_assessment_teacher_classroom_sessions.sql` confirms that classroom question insertion is not a general question writer:
+
+- `teacher_classroom_questions.question_version_id` is a non-null FK with ON DELETE RESTRICT.
+- Session creation and append RPCs are SECURITY INVOKER and require an authenticated owner.
+- Both validate selected versions as owned, current, ACTIVE, MATH, grade-matched, APPROVED and locked.
+- Append locks an owned PREPARING session, enforces a 100-question cap, and inserts explicit version IDs.
+- The classroom workflow therefore currently depends on approved/locked questions. This is a consumer eligibility rule, separate from whether teacher/AI saving requires human question approval. It must be surfaced as a compatibility decision before tests assert that newly saved unapproved questions can enter classroom sessions.
+
+### Remaining source-trace gap
+
+The inspected teacher workflow migration contains the shared save RPC and the classroom migration contains consumer RPCs. The separate AI-content and blueprint-slot creation functions identified in the earlier live-database audit still need exact source migration/path and body reconciliation. Do not assume that the live function definitions are identical to source migrations, or that every writer already routes through the shared save RPC.
+
+## 12. Updated readiness and next gate
+
+The component/solution helper bodies, policy dependencies, trigger semantics, writer idempotency behavior and classroom eligibility checks are now documented. The audit is **not yet ready for an executable bootstrap**.
+
+Before preparing executable SQL, finish:
+1. Locate and inspect source definitions for every independent AI-content and blueprint-slot question writer, including grants and security mode.
+2. Reconcile classroom and exam eligibility rules with the confirmed no-human-question-approval business rule. Do not silently remove existing eligibility checks; propose a separate compatibility change for review.
+3. Define a repeat-safe idempotency contract that distinguishes a retry of the same save request from a genuine new edit/version.
+4. Finalize authenticated teacher/admin test fixtures and RLS tests without copying production identities or secrets.
+5. Only then prepare a sandbox-only bootstrap and immutable writer draft for review. No SQL execution is authorized by this audit step.
