@@ -49,3 +49,7 @@ The source migration `20261211140000_remove_assessment_question_approval_and_edi
 - `PHASE_3C_21_runtime_callsite_and_sandbox_test_audit.md`: current-main callsites, lesson/classroom consumer inventory, runtime-log limitations, sandbox bootstrap and test matrix.
 
 Latest status: PHASE 3C.21 audit complete; implementation remains NOT READY. No production or sandbox SQL has been executed.
+
+- `PHASE_3C_22_sandbox_schema_and_test_harness_design.md`: verified empty-sandbox baseline, dependency-ordered bootstrap design, Auth/RLS test identities, idempotency ledger and test-harness layers.
+
+Latest status: PHASE 3C.22 design complete; no schema, extension, Auth identity or migration has been applied.
