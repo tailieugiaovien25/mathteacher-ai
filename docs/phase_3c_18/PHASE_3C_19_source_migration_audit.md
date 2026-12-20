@@ -256,3 +256,56 @@ Before preparing executable SQL, finish:
 3. Define a repeat-safe idempotency contract that distinguishes a retry of the same save request from a genuine new edit/version.
 4. Finalize authenticated teacher/admin test fixtures and RLS tests without copying production identities or secrets.
 5. Only then prepare a sandbox-only bootstrap and immutable writer draft for review. No SQL execution is authorized by this audit step.
+
+
+## 13. PHASE 3C.19 follow-up — AI draft routing, blueprint RPC and exam eligibility
+
+### AI draft application route
+
+The full AI draft UI file `src/portal_v2/ui/assessment_ai_question_drafts_streamlit.py` was inspected.
+
+- AI generation produces an in-memory candidate and sends it through `candidate_to_working(...)` and the shared `render_question_editor(...)`.
+- The metadata includes `blueprint_version_id`, `blueprint_slot_id`, display position and topic code.
+- The editor save operation is the shared `save_assessment_question_draft` RPC. This confirms that the visible AI blueprint drafting route in this source revision does not directly insert question items/versions.
+- Before drafting, the page may call `materialize_assessment_blueprint_question_slots(target_blueprint_version_id)` when no slot rows exist. That is a blueprint-slot materialization operation, not itself a question-bank writer.
+
+The content-question UI `src/portal_v2/ui/assessment_content_question_streamlit.py` likewise routes saving through `save_assessment_question_draft`, passing an `idempotency_key` in metadata for generated content. The two primary teacher-facing UI save routes therefore converge on the same RPC contract.
+
+### Blueprint migration scope
+
+The inspected source migration `202608250008_assessment_blueprint_foundation.sql` defines blueprint visibility/editability helpers, cell-consistency trigger, blueprint-total validation and blueprint readiness checks. It does **not** define `materialize_assessment_blueprint_question_slots` in the fetched 801-line file.
+
+Consequently, the application call to `materialize_assessment_blueprint_question_slots` needs a separate source provenance check. It may be defined in another migration or supplied by a later source revision; do not assume its implementation or security grants from the callsite alone.
+
+### Independent writer provenance gap
+
+The earlier live-database audit identified live functions named `create_ai_content_question(...)` and `create_ai_question_from_blueprint_slot(...)`. A source search and targeted inspection of the current main migration set used for this phase did not locate matching definitions for either function. The inspected teacher UI routes instead call the shared save RPC.
+
+This does not prove those live functions are absent from the database or harmless. It means their source provenance and current-main ownership are **unresolved**. Before any live-function cleanup or immutable migration, obtain their exact live definitions/ACLs from the sandbox or a read-only catalog export, then trace them to a migration or classify them as legacy/manual functions. Do not drop, replace or revoke them based only on a failed source search.
+
+### Exam consumer eligibility
+
+The exam assembly migration `202608250010_assessment_exam_assembly_foundation.sql` includes a trigger that rejects exam-question rows unless the referenced question version is APPROVED, locked and the parent item is ACTIVE. It also checks subject/grade alignment, question type/cognitive level against the blueprint cell, assigned score, and primary requirement/topic alignment.
+
+This is a second consumer-level APPROVED/locked constraint, in addition to the classroom session rule documented above. It is distinct from the teacher-facing save workflow. The confirmed no-human-question-approval requirement therefore requires an explicit product decision on how immediately saved questions become eligible for exam assembly and classroom sessions. Do not simply remove these checks: they may represent a separate exam/blueprint governance policy, and the source currently enforces them.
+
+### Current source writer map
+
+| Flow | Source UI/API behavior | Question writer conclusion |
+|---|---|---|
+| Question Studio | Calls `save_assessment_question_draft` | Shared writer |
+| Content question editor | Calls `save_assessment_question_draft`; passes idempotency metadata | Shared writer |
+| AI blueprint question drafting | Candidate is passed to shared question editor | Shared writer |
+| Blueprint slot materialization | Calls `materialize_assessment_blueprint_question_slots` | Slot writer, not shown to write question items/versions |
+| Live `create_ai_content_question` | Found in prior live DB audit; no matching definition located in inspected source | Provenance unresolved |
+| Live `create_ai_question_from_blueprint_slot` | Found in prior live DB audit; no matching definition located in inspected source | Provenance unresolved |
+
+## 14. Updated gate
+
+The current source UI flows converge on one save RPC, but the two independent live AI writer functions and blueprint-slot materialization RPC still need source/live provenance reconciliation. Exam and classroom consumers independently require APPROVED/locked questions.
+
+**Do not prepare a final executable migration yet.** Required next evidence:
+1. Exact definitions and ACLs for the two live AI writer functions and `materialize_assessment_blueprint_question_slots`.
+2. Source migration provenance or an explicit classification as legacy/manual functions.
+3. A user-approved compatibility rule for making newly saved teacher/AI questions usable in lessons/practice while preserving the separate constraints of exam assembly and classroom sessions.
+4. A defined idempotency key/payload-hash contract for create, edit and retry operations.
