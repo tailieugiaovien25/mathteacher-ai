@@ -1,0 +1,175 @@
+/*
+PHASE 3C.25 — REVIEW-ONLY SQL TEMPLATE
+NOT AN EXECUTABLE MIGRATION.
+DO NOT COPY INTO supabase/migrations OR RUN IN SQL EDITOR.
+
+Target (future, only after separate approval): sandbox dvexohzbrpsxakfcqkkg
+Production project untfrsdjedtybhsnsdqc is expressly excluded.
+
+This file is intentionally fail-closed. It is a review artifact, not a
+migration. The unresolved schema/ACL/argument-signature gates below must
+be closed against a fresh sandbox schema snapshot before any executable
+SQL is authored. The guard below is not a security boundary; it is an
+additional accidental-execution tripwire only.
+*/
+
+-- REVIEW GATE 0: this template must never be executed.
+DO $phase_3c_25_review_only$
+BEGIN
+    RAISE EXCEPTION
+      'PHASE_3C_25_TEMPLATE_ONLY: execution is prohibited; see accompanying review report';
+END
+$phase_3c_25_review_only$;
+
+/*
+========================================================================
+A. PINNED SOURCE CHAIN — REVIEW ORDER ONLY; NOT A i SCRIPT
+========================================================================
+
+Question Bank prerequisites:
+  202608150001_teacher_profiles.sql
+  202608150003_portal_roles.sql
+  202608180003_admin_portal_roles_read.sql
+  202608250001_admin_user_account_status.sql
+  202608250002_assessment_curriculum_foundation.sql
+  202608250003_assessment_profile_foundation.sql
+  202608250004_assessment_question_bank_core.sql
+  202608250005_assessment_question_components.sql
+  202608250006_assessment_question_solutions.sql
+  202608250007_assessment_question_reviews.sql
+  20261211105631_assessment_teacher_question_workflows.sql
+  20261211140000_remove_assessment_question_approval_and_edit_in_place.sql
+
+Blueprint layer, after the question core:
+  202608250008_assessment_blueprint_foundation.sql
+  202608250009_assessment_blueprint_reviews.sql
+  202608270001_blueprint_requirement_scope_guard.sql
+  202608270002_assessment_blueprint_draft_authoring.sql
+  202608270003_assessment_blueprint_cell_authoring.sql
+  202609230001_allow_admin_review_any_assessment_blueprint_owner.sql
+  202609230002_assessment_blueprint_question_slots.sql
+
+The source files are a dependency-ordered review list, not a promise that
+blind replay is safe. Resolve migration replacement semantics, exact
+function overloads, policies, grants, triggers and every transitive
+dependency before assembling a real bootstrap.
+
+========================================================================
+B. PROPOSED LEDGER — DESIGN ONLY
+========================================================================
+
+Proposed relation: public.assessment_question_save_operations
+
+Required logical fields:
+  operation_id          uuid primary key
+  actor_id              uuid not null references auth.users(id)
+  operation_key         uuid not null
+  payload_hash          bytea not null, exactly 32 bytes
+  question_id           uuid nullable until result established
+  question_version_id   uuid nullable until result established
+  result_version_number integer nullable until result established
+  operation_status      constrained state
+  created_at            timestamptz not null
+  completed_at          timestamptz nullable
+  UNIQUE (actor_id, operation_key)
+
+Do not paste a CREATE TABLE statement until FK targets and delete rules
+have been compared with the fresh schema. In particular, confirm whether
+question_id and question_version_id can be declared as deferred FKs in
+the same transaction and how retention/deletion is handled.
+
+Access contract:
+  - no direct client INSERT/UPDATE/DELETE;
+  - RLS enabled and default-deny;
+  - only canonical save RPC may access ledger rows;
+  - actor derived from auth.uid(), never client-supplied;
+  - safe pinned search_path for SECURITY DEFINER;
+  - revoke PUBLIC and anon EXECUTE; grant only intended authenticated role.
+
+========================================================================
+C. CANONICAL WRITER — TRANSACTION CONTRACT (PSEUDOCODE)
+========================================================================
+
+Function concept:
+  save_assessment_question_immutable(
+      target_question_id,
+      expected_current_question_version_id,
+      target_candidate,
+      target_classification,
+      target_links,
+      target_provenance,
+      target_operation_key
+  ) -> question_version_id
+
+Do not finalize argument names/types until current UI callsites and the
+14-argument legacy signature have been re-read from the selected source
+commit. The public compatibility wrapper must preserve the exact legacy
+contract and delegate; no duplicate write logic is allowed.
+
+Algorithm:
+  1. actor := auth.uid(); reject null actor.
+  2. validate operation key; normalize the entire semantic payload.
+  3. canonical_payload_hash := SHA-256(stable canonical serialization).
+  4. claim/lock ledger key (actor, operation_key).
+  5. if completed key exists:
+       same hash      -> return stored result IDs;
+       different hash -> raise IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD.
+  6. create:
+       require no question ID/expected version;
+       insert parent item with current_version_number = 0.
+     edit:
+       SELECT parent item FOR UPDATE;
+       verify owner;
+       compare current pointer to expected exact source version;
+       mismatch -> raise STALE_QUESTION_VERSION.
+  7. calculate next version number; insert a NEW version row.
+  8. insert all child rows for the new version:
+       options/statements, answer, solutions, scoring steps,
+       requirement links, competency links.
+  9. run complete child/catalog/aggregate validation.
+ 10. conditionally advance parent current-version pointer; verify one row.
+ 11. store exact result IDs/version in ledger; mark complete.
+ 12. return. Any exception must roll back the whole transaction.
+
+Never:
+  - UPDATE an existing assessment_question_versions row;
+  - DELETE or UPDATE children of an earlier version;
+  - accept actor identity from JSON;
+  - let a second legacy RPC bypass the canonical writer;
+  - create a question as a side effect of blueprint slot materialization;
+  - add a human approval action for a question-bank save.
+
+Concurrency requirements:
+  same key + same hash       => one logical result
+  same key + different hash  => conflict
+  different keys + same old source version => one winner; loser stale
+  retry with old source version => stale
+  all failed validations => no partial parent/version/child/ledger writes
+
+========================================================================
+D. IMPLEMENTATION GATES — MUST ALL BE CHECKED BEFORE SQL AUTHORING
+========================================================================
+
+[ ] Fresh sandbox schema-only snapshot captured; sandbox ref confirmed.
+[ ] Production ref excluded from every command/connection.
+[ ] All question and blueprint table columns/types/defaults/nullability pinned.
+[ ] All PK/FK/unique/check/exclusion constraints pinned.
+[ ] All indexes and partial-index predicates pinned.
+[ ] All triggers and trigger functions pinned.
+[ ] All RLS policies and table grants pinned.
+[ ] All function signatures, owners, SECURITY DEFINER flags and search_path pinned.
+[ ] Current UI callsites and legacy RPC return contract pinned.
+[ ] Required extensions verified; no extension installed without approval.
+[ ] Auth/JWT test identities created only after separate approval.
+[ ] Canonical JSON serialization/hash contract specified and tested.
+[ ] Idempotency uniqueness/locking behavior proven under concurrent calls.
+[ ] Parent-row locking and stale-version compare-and-swap proven.
+[ ] Historical version/child immutability proven by negative tests.
+[ ] Rollback tests prove zero partial writes.
+[ ] Blueprint approval remains a separate workflow.
+[ ] Existing exam/classroom version references remain untouched.
+[ ] Static parse/lint and full review diff completed.
+
+Until every box is checked and a separate execution request is approved,
+this template must remain non-executable and must not be run.
+*/
