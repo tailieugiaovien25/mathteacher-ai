@@ -58,3 +58,5 @@ Latest status: PHASE 3C.22 design complete; no schema, extension, Auth identity 
 - `tests/phase_3c_23_schema_contract_tests.sql.template`: read-only catalog contract test template; not a migration and not yet executed.
 
 Latest status: PHASE 3C.23 draft preparation partial; executable bootstrap remains NOT READY pending complete dependency closure and consumer fixture audit.
+
+- `PHASE_3C_24_dependency_closure_and_bootstrap_review.md`: source-family dependency review for question core, blueprint, classroom and exam consumers. Exam dependency closure remains NOT READY; no SQL was executed.
