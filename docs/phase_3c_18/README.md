@@ -53,3 +53,8 @@ Latest status: PHASE 3C.21 audit complete; implementation remains NOT READY. No 
 - `PHASE_3C_22_sandbox_schema_and_test_harness_design.md`: verified empty-sandbox baseline, dependency-ordered bootstrap design, Auth/RLS test identities, idempotency ledger and test-harness layers.
 
 Latest status: PHASE 3C.22 design complete; no schema, extension, Auth identity or migration has been applied.
+
+- `PHASE_3C_23_bootstrap_and_test_harness_draft.md`: source-SHA-pinned question-write bootstrap order, dependency gates and test strategy.
+- `tests/phase_3c_23_schema_contract_tests.sql.template`: read-only catalog contract test template; not a migration and not yet executed.
+
+Latest status: PHASE 3C.23 draft preparation partial; executable bootstrap remains NOT READY pending complete dependency closure and consumer fixture audit.
