@@ -1,0 +1,246 @@
+/*
+PHASE 3C.27 — REVIEW-ONLY SQL DESIGN TEMPLATE
+NOT AN EXECUTABLE MIGRATION. DO NOT RUN.
+
+Purpose:
+  Define the operation ledger, append-only guards and privilege posture
+  required for the future immutable Question Bank writer.
+
+Target (future, after complete dependency closure + separate approval):
+  Supabase sandbox dvexohzbrpsxakfcqkkg ONLY.
+
+This template is intentionally not a complete migration:
+  - Base Question Bank/curriculum/profile tables are not created here.
+  - The exact immutable save RPC body is deferred to PHASE 3C.28.
+  - It must be reviewed against the pinned source chain before execution.
+  - Do not use this against live project untfrsdjedtybhsnsdqc.
+
+Source prerequisite family (apply/review in dependency order, not blindly):
+  teacher_profiles, portal_roles, admin account status,
+  assessment curriculum foundation, assessment profile foundation,
+  question bank core, components, solutions.
+  Legacy review workflow objects must be retained for compatibility unless
+  a separate source/deployment audit proves they can be retired.
+
+BUSINESS CONTRACT:
+  - no human approval click for bank saves;
+  - teacher and AI saves immediately usable after transaction commit;
+  - APPROVED + locked_at may remain internal consumer-compatibility state;
+  - edit => new version N+1; never update/delete old version or its children;
+  - current_version_number advances last;
+  - exam/classroom references stay pinned to exact question_version_id;
+  - grade change => new question identity.
+
+---------------------------------------------------------------------------
+A. REQUIRED OWNER-SPECIFIC DEFAULT ACL HARDENING
+---------------------------------------------------------------------------
+
+Default privileges are owner-specific in PostgreSQL. The following is a
+policy checklist, not a blanket claim that one ALTER DEFAULT PRIVILEGES
+statement neutralizes every owner. The final migration must determine the
+actual migration owner and apply the corresponding statements for that owner.
+
+For every owner that creates objects in public, review and explicitly set:
+  - tables: no default privileges for anon/authenticated unless needed;
+  - functions: revoke default PUBLIC/anon/authenticated EXECUTE;
+  - sequences: revoke broad access unless explicitly required.
+
+Regardless of defaults, each created object must receive explicit ACLs.
+Do not assume RLS compensates for direct table privileges.
+
+---------------------------------------------------------------------------
+B. OPERATION LEDGER — PROPOSED SHAPE
+---------------------------------------------------------------------------
+
+CREATE TABLE public.assessment_question_save_operations (
+    operation_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    actor_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+    operation_key uuid NOT NULL,
+    payload_schema_version integer NOT NULL CHECK (payload_schema_version >= 1),
+    payload_hash text NOT NULL CHECK (payload_hash ~ '^[0-9a-f]{64}$'),
+    question_id uuid NULL,
+    expected_source_version_id uuid NULL,
+    result_question_version_id uuid NULL,
+    result_version_number integer NULL CHECK (result_version_number IS NULL OR result_version_number >= 1),
+    operation_state text NOT NULL CHECK (operation_state IN ('IN_PROGRESS','COMPLETED')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    completed_at timestamptz NULL,
+    CONSTRAINT assessment_question_save_operations_actor_key_uq
+        UNIQUE (actor_id, operation_key),
+    CONSTRAINT assessment_question_save_operations_completion_ck
+        CHECK (
+          (operation_state = 'IN_PROGRESS' AND completed_at IS NULL)
+          OR
+          (operation_state = 'COMPLETED'
+            AND completed_at IS NOT NULL
+            AND question_id IS NOT NULL
+            AND result_question_version_id IS NOT NULL
+            AND result_version_number IS NOT NULL)
+        )
+);
+
+-- The ledger has no direct client CRUD surface. The RPC owns all writes.
+ALTER TABLE public.assessment_question_save_operations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.assessment_question_save_operations
+  FROM PUBLIC, anon, authenticated;
+-- No client policy is intentionally defined for this private operation ledger.
+-- A narrowly scoped internal function accesses it under an audited owner model.
+
+---------------------------------------------------------------------------
+C. APPEND-ONLY GUARDS — REQUIRED FOR HISTORICAL CONTENT
+---------------------------------------------------------------------------
+
+-- Implement a trigger function that rejects UPDATE and DELETE on:
+--   assessment_question_versions
+--   assessment_question_options
+--   assessment_question_statements
+--   assessment_question_answers
+--   assessment_question_solutions
+--   assessment_question_scoring_steps
+--   assessment_question_requirement_links
+--   assessment_question_competency_links
+--
+-- Suggested stable error: IMMUTABLE_QUESTION_VERSION.
+--
+-- The guard must reject all client and privileged direct UPDATE/DELETE.
+-- The save RPC only INSERTs children for a newly created version.
+-- The stable identity table assessment_question_items is not immutable:
+-- only its current pointer and permitted metadata/status fields may change.
+--
+-- Do not implement a bypass based on a caller-settable GUC. A user can set
+-- arbitrary custom GUC values; such a bypass is not an authorization boundary.
+-- If an internal maintenance exception is ever needed, use a separately
+-- audited role/function design, not a client-controllable flag.
+
+---------------------------------------------------------------------------
+D. IMMUTABLE SAVE RPC — REQUIRED CONTRACT (BODY NOT YET INCLUDED)
+---------------------------------------------------------------------------
+
+Proposed function signature:
+  public.save_assessment_question_immutable(
+      target_question_id uuid,
+      target_source_version_id uuid,
+      target_candidate jsonb,
+      target_grade_level integer,
+      target_question_type_code text,
+      target_cognitive_level_code text,
+      target_score numeric,
+      target_estimated_minutes numeric,
+      target_question_code text,
+      target_primary_requirement_code text,
+      target_primary_competency_code text,
+      target_origin_type text,
+      target_initial_status text,
+      target_metadata jsonb,
+      target_operation_key uuid
+  )
+
+Return contract:
+  question_id uuid,
+  question_version_id uuid,
+  version_number integer,
+  replayed boolean
+
+Transaction algorithm:
+  1. Require auth.uid() and operation key; validate payload shape and scope.
+  2. Normalize every semantic payload field using a versioned canonicalizer.
+  3. Compute SHA-256 using pgcrypto digest() over canonical UTF-8 bytes.
+  4. Claim (actor_id, operation_key) under unique constraint.
+  5. If key exists:
+       same hash + completed => return stored result, replayed=true;
+       different hash => IDEMPOTENCY_KEY_PAYLOAD_MISMATCH;
+       concurrent in-flight => serialize and return committed result.
+  6. For new item:
+       insert stable item with current_version_number=0;
+       choose version_number=1.
+     For existing item:
+       SELECT item FOR UPDATE with owner predicate;
+       verify source_version_id belongs to item and equals current pointer;
+       otherwise STALE_QUESTION_VERSION;
+       choose version_number=current_version_number+1.
+  7. Validate active question type/cognitive level, grade, requirement and
+     competency links; preserve all existing answer/option/statement/solution
+     and scoring validation rules.
+  8. INSERT a new version row. Do not UPDATE a historical version.
+     New version is immediately usable: use the internally required
+     compatibility state APPROVED + locked_at where consumer contracts require it.
+     This is not a human approval workflow.
+  9. INSERT all child rows against the new question_version_id.
+ 10. Validate child totals and answer mode.
+ 11. Update stable item metadata/scope if permitted, then advance
+     current_version_number as the final question-content write.
+ 12. Mark ledger COMPLETED with result IDs and timestamp.
+ 13. Return IDs. Any exception rolls back ledger claim, item, version,
+     children and pointer together.
+
+The canonicalizer must include all semantic fields:
+  question code; grade/subject/education scope; question type; cognitive level;
+  prompt/stimulus/instructions; score/time; answer mode and answer content;
+  options/statements; solution and scoring steps; requirement/competency links;
+  origin/provenance and relevant metadata.
+It must exclude transient UI-only state. Canonicalization version is stored
+with the digest. Never use raw jsonb::text as an unversioned long-term contract.
+
+Compatibility decision:
+  - Do not retain the old 14-argument edit-in-place writer as a writable
+    alternate path after migration.
+  - Update the two known UI callsites in a separate approved source phase
+    to generate one UUID operation key per save attempt and reuse it for retries.
+  - Verify deployed SHA/callers before revoking the old function's EXECUTE.
+  - Do not synthesize an operation key from payload hash: two intentional,
+    identical saves are not necessarily the same operation.
+
+---------------------------------------------------------------------------
+E. ACL / RLS REQUIRED POSTURE
+---------------------------------------------------------------------------
+
+After the complete base schema exists, explicitly:
+  - REVOKE ALL on base tables from PUBLIC and anon;
+  - REVOKE INSERT, UPDATE, DELETE on stable items and all version/child tables
+    from authenticated;
+  - GRANT only the SELECT surface required by actual application read paths;
+  - keep ledger inaccessible to anon/authenticated;
+  - REVOKE EXECUTE on all privileged functions from PUBLIC and anon;
+  - GRANT EXECUTE only on the intended immutable writer to authenticated;
+  - keep internal helper functions non-callable as public endpoints;
+  - ensure RLS enabled on every public table and define owner/admin SELECT
+    policies using server-controlled portal_roles/account-status helpers;
+  - verify sequence privileges and effective ACLs explicitly.
+
+If SECURITY DEFINER is used for the RPC:
+  - SET search_path = '';
+  - schema-qualify all object references;
+  - check auth.uid() inside the function;
+  - check owner/admin authorization inside the function;
+  - do not trust user_metadata;
+  - audit function owner and EXECUTE ACL;
+  - no caller-settable GUC bypass for immutability guards.
+
+---------------------------------------------------------------------------
+F. REQUIRED STATIC / RUNTIME TESTS BEFORE EXECUTION APPROVAL
+---------------------------------------------------------------------------
+
+Static:
+  [ ] Exact base schema and transitive dependencies reconstructed from pinned migrations.
+  [ ] No historical version or child UPDATE/DELETE path remains.
+  [ ] Only current pointer advances, and only after all children validate.
+  [ ] All child payloads from existing RPC are preserved.
+  [ ] Canonical payload serialization is deterministic and versioned.
+  [ ] All ACLs checked for actual migration owner(s), not only postgres.
+  [ ] All public SECURITY DEFINER functions have explicit owner/search_path/ACL.
+  [ ] Old mutable RPC callers and deployed version are accounted for.
+
+Runtime (future, only after separate approval):
+  [ ] Create disposable users through Supabase Auth, never INSERT auth.users.
+  [ ] Owner can save; non-owner cannot mutate or read private content.
+  [ ] New human and AI saves immediately available to approved consumers.
+  [ ] Edit creates version N+1; prior row and all children remain byte-for-byte unchanged.
+  [ ] Same operation key/hash retry returns identical result IDs.
+  [ ] Same key/different hash rejects.
+  [ ] Two different keys with same expected version yield one winner and one stale conflict.
+  [ ] Forced child failure rolls back ledger, item pointer and all children.
+  [ ] Exact exam/classroom version references do not move.
+  [ ] RLS tests use authenticated JWTs, not postgres/service_role.
+
+END OF REVIEW-ONLY TEMPLATE.
+*/
