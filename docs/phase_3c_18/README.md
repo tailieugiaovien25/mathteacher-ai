@@ -1,0 +1,44 @@
+# PHASE 3C.18 — Isolated Immutable Save Preparation
+
+Status: PREPARATION ONLY. No SQL has been applied to any Supabase project.
+
+## Target
+- Disposable Supabase project ref: `dvexohzbrpsxakfcqkkg`
+- Region: `eu-west-2` (West Europe / London)
+- Production project explicitly excluded: `untfrsdjedtybhsnsdqc`
+- Base source: `main` at `81a93d8173df9e78d8bc9505bf462191902d9140`
+- Working branch: `feature/phase-3c-18-immutable-rpc-sandbox-prep`
+
+## Guardrails
+1. Do not link this branch to production Streamlit.
+2. Do not run migrations against the production project.
+3. Do not add database passwords, API keys, JWTs, or service-role keys to Git.
+4. Do not import production data into the sandbox.
+5. Do not change or delete historical question versions, review rows, exam links, or classroom links.
+6. No migration execution is authorized by this preparation commit.
+7. Do not merge this branch or push changes to `main`.
+
+## Prepared artifacts
+- `drafts/20261220140000_assessment_question_immutable_save.sql.template`: non-executable design template, intentionally outside `supabase/migrations`.
+- `tests/phase_3c_18_sandbox_preflight.sql`: read-only catalog and baseline checks. It is not an integration test and does not mutate data.
+
+## Required before executable migration authoring
+- Capture a fresh schema-only snapshot from the sandbox (no production data).
+- Confirm the exact column definitions, constraints, indexes, triggers, grants, RLS policies, and function signatures for all question and child tables.
+- Confirm PostgreSQL/Supabase versions and required extensions.
+- Verify the sandbox is empty and has no production secrets.
+- Resolve UI RPC return contract from current main source.
+- Build the canonical RPC and compatibility wrapper against the verified schema.
+- Add transaction, ownership, stale-version, idempotency, concurrency, RLS, rollback, and reference-preservation tests.
+- Review the complete diff before any SQL execution.
+
+## Known non-negotiable business rules
+- No human approval workflow for question-bank questions.
+- Teacher-created and AI-created questions are immediately usable after a successful save.
+- New question: version 1. Edit: append version N+1; never mutate an earlier version or its children.
+- Existing blueprint/exam review and publication governance remains separate.
+- Preserve legacy 23 DRAFT/AI_PROPOSED items and historical review rows; do not bulk-promote.
+- Preserve all existing exam/classroom version references; never repoint them during migration.
+
+## Source compatibility warning
+The source migration `20261211140000_remove_assessment_question_approval_and_edit_in_place.sql` currently implements edit-in-place behavior despite its workflow changes. It must not be replayed as a shortcut. The deployed/live schema must be independently inspected before compatibility decisions are finalized.
