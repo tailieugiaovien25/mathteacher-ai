@@ -82,3 +82,8 @@ Latest status: PHASE 3C.28 source/contract audit complete; complete writer body 
 - `PHASE_3C_29_question_save_callsite_payload_inventory.md`: inspected the shared Question Studio RPC path, blueprint-slot AI authoring, content-AI normalization and the direct content-question edit RPC. Records normalized candidate fields, metadata, call arguments and lossy edit-roundtrip gaps. The inspected authoring paths are inventoried; repository-wide dynamic caller completeness is not yet proven.
 
 Latest status: PHASE 3C.29 authoring-path payload inventory complete. Lossless edit round-trip, semantic metadata allowlist and complete caller/deployed-revision inventory remain open. No source code or database changes were made.
+
+
+- `PHASE_3C_30_question_read_edit_roundtrip_consumer_audit.md`: source-pinned read/edit round-trip audit of the shared Question Studio, Content-AI editor, selected classroom/exam/admin readers, and authoring metadata. Confirms that multiple semantic fields are dropped by current reconstruction/serialization paths (answer modes and numeric/tolerance fields, option feedback, statement explanations, alternative solutions, and scoring-step association/acceptance flags). Metadata allowlist and full downstream consumer closure remain unresolved.
+
+Latest status: PHASE 3C.30 read-only audit complete for the inspected paths. Lossless edit DTO, metadata policy, full exam/classroom/export consumer closure, canonical hash and executable immutable writer remain NOT READY. No source code or database changes were made.
