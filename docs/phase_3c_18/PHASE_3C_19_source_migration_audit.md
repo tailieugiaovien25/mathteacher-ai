@@ -309,3 +309,69 @@ The current source UI flows converge on one save RPC, but the two independent li
 2. Source migration provenance or an explicit classification as legacy/manual functions.
 3. A user-approved compatibility rule for making newly saved teacher/AI questions usable in lessons/practice while preserving the separate constraints of exam assembly and classroom sessions.
 4. A defined idempotency key/payload-hash contract for create, edit and retry operations.
+
+
+## 15. PHASE 3C.19 — read-only live function-definition and ACL reconciliation
+
+A read-only catalog query was executed against the shared/live Supabase project `untfrsdjedtybhsnsdqc` solely to retrieve the three requested function definitions, security modes and EXECUTE ACLs. The project status was ACTIVE_HEALTHY. **No DDL/DML, function invocation, migration, or data-row query was performed.** The isolated sandbox `dvexohzbrpsxakfcqkkg` was not modified.
+
+### Live function inventory
+
+| Function | Live security mode | Live EXECUTE ACL | Current-main source provenance |
+|---|---|---|---|
+| `create_ai_content_question(...)` | SECURITY INVOKER | postgres, authenticated, service_role; no PUBLIC/anon grant shown | No matching definition in inspected main migrations |
+| `create_ai_question_from_blueprint_slot(uuid,text,jsonb)` | SECURITY DEFINER | postgres, anon, authenticated, service_role | No matching definition in inspected main migrations |
+| `materialize_assessment_blueprint_question_slots(uuid)` | SECURITY DEFINER | postgres, authenticated, service_role; no PUBLIC/anon grant shown | Exact matching source migration found: `202609230002_assessment_blueprint_question_slots.sql` |
+
+### `create_ai_content_question(...)` — direct independent writer
+
+The live definition is a SECURITY INVOKER PL/pgSQL function with empty search_path. It requires `auth.uid()`, validates textbook/unit scope, grade, question type, cognitive level, answer structure, content-alignment mode, requirement/competency references, then directly inserts:
+
+- one `assessment_question_items` row with current version 1 and lifecycle `DRAFT`;
+- one `assessment_question_versions` row with origin `AI` and review status `AI_PROPOSED`;
+- answer, solution, type-specific children and optional curriculum links.
+
+It does not call `save_assessment_question_draft`; it is a second question-bank write path.
+
+Its idempotency key is converted into a deterministic owner-scoped question code. On retry, it finds the existing item and returns its latest version if the stored `authoring_mode` matches. It does **not** compare a canonical payload hash or verify that the retried prompt/answer/options/score/scope match the original request. A reused key with a changed payload but the same authoring mode therefore returns the old version rather than rejecting a conflicting request. The writer must be brought under the canonical immutable contract or wrapped with equivalent payload-fingerprint semantics.
+
+The live ACL does not grant EXECUTE to anon or PUBLIC; authenticated and service_role are granted. SECURITY INVOKER means the caller's table grants/RLS remain relevant.
+
+### `create_ai_question_from_blueprint_slot(uuid,text,jsonb)` — privileged independent writer
+
+The live definition is SECURITY DEFINER with empty search_path. It checks that `auth.uid()` is non-null, that the slot belongs to the caller's blueprint, and that the blueprint is ACTIVE, APPROVED and locked and the slot is READY_FOR_GENERATION. It validates the candidate and then directly inserts an item, version 1, requirement/competency links, options/statements, answer, solution and (for ESSAY) a scoring step. It calls `assessment_question_ready_for_review(version_id)` before returning.
+
+It does not call `save_assessment_question_draft`. Its question code is deterministic from the slot ID and relies on the owner/code unique constraint to prevent duplicate items; a repeated invocation is not shown to return the existing version idempotently and may fail on the unique constraint. No payload fingerprint protects a retry from changed candidate content.
+
+**Security finding:** live EXECUTE ACL includes `anon` for this SECURITY DEFINER function. The body rejects a null `auth.uid()`, which is an important guard, but an anonymous EXECUTE grant is unnecessary exposure for a function intended for an authenticated blueprint owner. Treat this as a high-priority least-privilege finding. Do not revoke it automatically in this audit; validate all callers and test the trigger/RPC boundary before proposing a permission change. Also review whether the function's SECURITY DEFINER mode is required; do not change it to INVOKER without a complete RLS/privilege test.
+
+### `materialize_assessment_blueprint_question_slots(uuid)` — source provenance resolved
+
+The live function body matches the implementation in source migration `202609230002_assessment_blueprint_question_slots.sql` in its key behavior:
+
+- authenticated owner check;
+- requires ACTIVE, APPROVED, locked blueprint;
+- transaction-scoped advisory lock per blueprint version;
+- validates expected slot count and per-cell score/count partition;
+- returns existing complete slots on retry, otherwise inserts deterministic slot rows;
+- returns slots ordered by display position.
+
+The source migration explicitly revokes EXECUTE from PUBLIC and anon and grants it to authenticated. The live ACL is consistent with authenticated/service_role access and no anon/PUBLIC grant. This function writes **blueprint slot rows**, not question-bank item/version rows, and should remain a separate idempotent blueprint operation rather than be folded into the question-version writer.
+
+### Source provenance result
+
+The recursive source tree at main commit `81a93d8173df9e78d8bc9505bf462191902d9140` contains 93 migration files. The exact slot materialization function is present in `202609230002_assessment_blueprint_question_slots.sql`. Searches across the relevant content/textbook/catalog and assessment projection migrations found no matching definitions for the two live AI question writers. Their origin remains unresolved (legacy/manual or omitted source migration); preserve them pending a migration-history and deployment provenance review.
+
+### Required canonicalization plan
+
+1. Route both direct AI question writers through the same immutable save core, preserving their domain validation (textbook/unit scope for content questions; approved blueprint-slot binding for matrix questions).
+2. Keep blueprint-slot materialization separate; it is a matrix-position operation and its existing ownership/approval/locking checks should be preserved.
+3. Implement idempotency as a unique operation key plus canonical payload hash. Exact retry returns the original version; same key with a different payload returns a deterministic conflict; a genuine edit creates version N+1.
+4. Review the anon EXECUTE grant on the SECURITY DEFINER blueprint-slot question writer as a separate least-privilege remediation. No permission change has been made.
+5. Preserve technical lifecycle/status compatibility only where needed by consumers; do not reintroduce a human question-approval workflow contrary to the confirmed business rule.
+
+## 16. PHASE 3C.19 final readiness statement
+
+The three live function definitions and ACLs are now inspected. Two independent AI question writers exist in live DB and bypass the shared UI save RPC; one is SECURITY DEFINER and has an anon EXECUTE grant. The blueprint slot materializer is source-backed and separate from question-bank writes.
+
+**PHASE 3C.19 source/live writer inventory is complete for the three named functions. The executable immutable migration is still NOT READY.** The unresolved gate is to trace the two live-only AI writers to their deployment/migration history, decide the product compatibility rule for newly saved questions in classroom/exam consumers, and specify a canonical payload-hash/idempotency contract. No changes were made to live Supabase, sandbox, application source or deployment.
