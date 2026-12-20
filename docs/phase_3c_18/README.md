@@ -69,3 +69,8 @@ Latest status: PHASE 3C.25 design package committed to the working branch. Quest
 - `PHASE_3C_26_sandbox_schema_acl_snapshot.md`: read-only live sandbox catalog/ACL snapshot. Confirms PostgreSQL 17.12, empty public schema, zero application migrations, zero Auth users, pgcrypto installed, and broad default ACLs that must be explicitly neutralized in future bootstrap design.
 
 Latest status: PHASE 3C.26 read-only inspection complete. Sandbox remains unchanged. Executable migration and Auth/RLS behavioral tests are NOT READY.
+
+- `PHASE_3C_27_question_bank_immutable_bootstrap_acl_design.md`: source-pinned Question Bank immutable-save and least-privilege design. Confirms the current writer edits versions in place; defines N+1, operation-key ledger, no-approval semantics, ACL/RLS posture and explicit execution blockers.
+- `drafts/20261220200000_question_bank_immutable_acl_ledger_design.sql.template`: review-only SQL contract for the operation ledger, append-only guards, immutable RPC algorithm and ACL/RLS requirements. Not executable and not a complete migration.
+
+Latest status: PHASE 3C.27 design/static source review complete. No database objects or data changed. Executable bootstrap remains NOT READY; next phase must complete the exact writer body and deterministic payload canonicalizer before any execution discussion.
