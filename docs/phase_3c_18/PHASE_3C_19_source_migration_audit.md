@@ -139,3 +139,54 @@ Prepare a versioned, disposable sandbox bootstrap from the source migration chai
 ## 8. Safety statement
 
 This audit is documentation only. No migration was applied to either Supabase project. No live schema, data, secrets, GitHub main branch, Streamlit deployment, or production configuration was changed.
+
+
+## 9. PHASE 3C.19 follow-up — helper functions and UI callsites
+
+Additional source inspection was completed on the same `main` commit.
+
+### Authorization helper prerequisite
+
+The helper `public.current_user_is_portal_admin()` is defined in migration `202608250001_admin_user_account_status.sql`, not in `202608150003_portal_roles.sql`.
+
+Its logic requires a matching `portal_roles` row for `auth.uid()` with `role = 'admin'` and `is_active = true`. It is SECURITY DEFINER with an empty search_path; PUBLIC execute is revoked and authenticated execute is granted.
+
+Therefore the sandbox bootstrap must include, or provide a narrowly scoped equivalent of, the role table and active-admin helper before applying curriculum/profile policies that call it. The role table migration `202608150003_portal_roles.sql` alone only creates the table/policy/grants; it does not define this helper. Do not seed a real admin account from production.
+
+### Question ownership and visibility helper dependencies
+
+The question core migration `202608250004_assessment_question_bank_core.sql` defines:
+
+- `current_user_owns_assessment_question(uuid)` — SECURITY DEFINER, checks ownership against `auth.uid()`.
+- `assessment_question_version_is_editable(uuid)` — SECURITY DEFINER, checks ownership, unlocked state, and editable statuses.
+- It also references `current_user_is_portal_admin()` in question-item/version RLS policies.
+
+The component and solution migrations depend on `assessment_question_version_is_visible(uuid)`, `assessment_question_version_is_editable(uuid)`, and `set_assessment_question_updated_at()`; they add type-consistency and answer-mode validation triggers, plus scoring-total validation. Those helper bodies and their execution grants must be preserved/reconciled rather than replaced with permissive sandbox-only policies.
+
+### Concrete application write callsites
+
+The source tree shows two direct UI callers of the same RPC:
+
+1. `src/portal_v2/ui/question_studio_streamlit.py`, around line 929: calls `client.rpc("save_assessment_question_draft", ...)` with question ID, source version ID, candidate JSON, grade, question type, cognitive level, score, estimated minutes, question code, primary requirement/competency, origin, initial status and metadata. It expects a returned version identifier.
+2. `src/portal_v2/ui/assessment_content_question_streamlit.py`, around line 585: calls the same RPC for editing an existing current question, with the same core argument contract, and shows a success message/reruns after execution.
+
+This gives the compatibility target for a replacement RPC or wrapper. The application currently expects the RPC name and named arguments above. A safe migration should either retain that signature as a compatibility wrapper over the canonical immutable writer, or coordinate a separately reviewed application change; do not silently rename the RPC.
+
+### AI draft route and retired review UI
+
+- `src/portal_v2/ui/assessment_ai_question_drafts_streamlit.py` uses the shared question editor for saving generated questions; it also reads current question versions and requirement links to decide whether blueprint slots are filled. The save path therefore converges through the shared editor rather than a separate direct writer in the inspected file.
+- `src/portal_v2/ui/admin_assessment_question_review_streamlit.py` still contains an admin review screen that inserts rows into `assessment_question_reviews`. The latest migration disables the review trigger/submit RPC and revokes authenticated insert access, but the UI file remains in the source tree. This is a UI/schema compatibility issue to isolate and resolve deliberately; it must not reintroduce a human approval gate for ordinary question saving.
+- The user-confirmed business rule remains: new teacher/AI questions are saved directly and are usable without human question approval. Historical review rows can be retained as audit history. Blueprint approval remains a separate governance concept.
+
+### Auth fixture and test boundary
+
+The sandbox is fresh and its SQL Editor connection was observed as role `postgres`; this is not an authenticated application identity. RPC tests must create disposable auth users through supported Supabase Auth mechanisms or use a controlled local test harness with JWT claims. Do not simulate teacher ownership by running all tests as `postgres`, because that bypasses the RLS boundary being tested. No production user IDs, passwords, JWTs or secrets should be copied.
+
+Recommended test layers:
+
+- **RPC unit layer:** core question schema, catalogs, auth/RLS helpers, canonical immutable writer and version-specific children.
+- **Consumer integration layer:** minimal blueprint slot, exam-question and classroom-question structures needed to assert that version references remain pinned to their original `question_version_id` after an edit creates a later version.
+
+## 10. Updated readiness assessment
+
+The exact direct UI compatibility signature is now known, and the principal admin/ownership helper dependencies are identified. Remaining work before writing an executable bootstrap is to inspect the full bodies and grants for all component/solution helper functions and triggers, verify the complete auth/JWT test approach, and trace any additional writer functions outside the shared editor (including blueprint-slot and content-question creation RPCs). No database writes or SQL execution were performed in this follow-up.
