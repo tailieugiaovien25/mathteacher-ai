@@ -74,3 +74,7 @@ Latest status: PHASE 3C.26 read-only inspection complete. Sandbox remains unchan
 - `drafts/20261220200000_question_bank_immutable_acl_ledger_design.sql.template`: review-only SQL contract for the operation ledger, append-only guards, immutable RPC algorithm and ACL/RLS requirements. Not executable and not a complete migration.
 
 Latest status: PHASE 3C.27 design/static source review complete. No database objects or data changed. Executable bootstrap remains NOT READY; next phase must complete the exact writer body and deterministic payload canonicalizer before any execution discussion.
+
+- `PHASE_3C_28_immutable_writer_and_canonical_payload_audit.md`: re-fetched and inspected the current writer plus question component/solution DDL. Confirms the mutable edit path and identifies unresolved candidate-field, canonicalization, authorization and RPC compatibility contracts. The complete immutable writer and digest implementation are intentionally blocked rather than guessed.
+
+Latest status: PHASE 3C.28 source/contract audit complete; complete writer body and canonicalizer remain NOT READY pending a read-only inventory of all UI/AI candidate payload builders and consumer contracts. No database or application changes were made.
