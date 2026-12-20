@@ -65,3 +65,7 @@ Latest status: PHASE 3C.23 draft preparation partial; executable bootstrap remai
 - `drafts/20261220180000_question_bank_blueprint_immutable_bootstrap.sql.template`: fail-closed, review-only SQL template. It deliberately raises an exception if run and is not an executable migration.
 
 Latest status: PHASE 3C.25 design package committed to the working branch. Question Bank + Blueprint source families are mapped; a fresh schema/ACL snapshot is still required before an executable migration can be authored. No SQL was executed and no database state changed.
+
+- `PHASE_3C_26_sandbox_schema_acl_snapshot.md`: read-only live sandbox catalog/ACL snapshot. Confirms PostgreSQL 17.12, empty public schema, zero application migrations, zero Auth users, pgcrypto installed, and broad default ACLs that must be explicitly neutralized in future bootstrap design.
+
+Latest status: PHASE 3C.26 read-only inspection complete. Sandbox remains unchanged. Executable migration and Auth/RLS behavioral tests are NOT READY.
